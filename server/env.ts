@@ -11,7 +11,7 @@ const envSchema = z.object({
   FIELD_ENCRYPTION_KEY: z.string().optional(),
   ADMIN_SETUP_TOKEN: z.string().optional(),
   RESEND_API_KEY: z.string().optional(),
-  EMAIL_FROM: z.string().default('noreply@dakshinmotors.in'),
+  EMAIL_FROM: z.string().default('Dakshin Motors <onboarding@resend.dev>'),
   TURNSTILE_SITE_KEY: z.string().optional(),
   TURNSTILE_SECRET_KEY: z.string().optional(),
   RAZORPAY_KEY_ID: z.string().optional(),
@@ -30,15 +30,35 @@ if (!parsed.success) {
 
 const raw = parsed.data;
 
-const ephemeralSessionKey = crypto.randomBytes(32).toString('hex');
-const ephemeralFieldKey = crypto.randomBytes(32).toString('hex');
+import fs from 'node:fs';
+import path from 'node:path';
+
+function getOrCreateLocalKey(filename: string): string {
+  const storageDir = path.resolve(process.cwd(), 'storage');
+  try {
+    fs.mkdirSync(storageDir, {recursive: true});
+    const keyFile = path.join(storageDir, filename);
+    if (fs.existsSync(keyFile)) {
+      const stored = fs.readFileSync(keyFile, 'utf8').trim();
+      if (stored.length >= 32) return stored;
+    }
+    const fresh = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(keyFile, fresh, 'utf8');
+    return fresh;
+  } catch {
+    return crypto.randomBytes(32).toString('hex');
+  }
+}
+
+const persistentSessionKey = getOrCreateLocalKey('.session_secret');
+const persistentFieldKey = getOrCreateLocalKey('.field_encryption_key');
 
 export const env = {
   ...raw,
-  SESSION_SECRET: raw.SESSION_SECRET && raw.SESSION_SECRET.length >= 32 ? raw.SESSION_SECRET : ephemeralSessionKey,
+  SESSION_SECRET: raw.SESSION_SECRET && raw.SESSION_SECRET.length >= 32 ? raw.SESSION_SECRET : persistentSessionKey,
   FIELD_ENCRYPTION_KEY_BUF:
     raw.FIELD_ENCRYPTION_KEY && /^[0-9a-fA-F]{64}$/.test(raw.FIELD_ENCRYPTION_KEY)
       ? Buffer.from(raw.FIELD_ENCRYPTION_KEY, 'hex')
-      : crypto.createHash('sha256').update(raw.FIELD_ENCRYPTION_KEY || ephemeralFieldKey).digest(),
+      : crypto.createHash('sha256').update(raw.FIELD_ENCRYPTION_KEY || persistentFieldKey).digest(),
   ADMIN_SETUP_TOKEN: raw.ADMIN_SETUP_TOKEN?.trim() || '',
 };

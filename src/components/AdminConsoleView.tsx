@@ -905,6 +905,31 @@ export const AdminConsoleView: React.FC<Props> = ({
       {/* TAB 2: LEADS INBOX */}
       {tab === 'leads' && (
         <div className="space-y-8">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-2 border-b border-neutral-200 dark:border-neutral-800">
+            <div>
+              <h1 className="text-xl font-bold">Dealership Leads &amp; Appointments</h1>
+              <p className="text-xs text-neutral-500">
+                Track and respond to buyer enquiries, showroom test-ride bookings, and trade-in appraisals.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  const updated = await apiFetch<typeof leads>('/api/v1/admin/inbox');
+                  setLeads(updated);
+                  onNotify('Leads inbox refreshed', 'ok');
+                } catch (err) {
+                  onNotify(err instanceof Error ? err.message : 'Unable to refresh leads', 'err');
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-neutral-300 dark:border-neutral-700 text-xs font-semibold hover:bg-neutral-100 dark:hover:bg-neutral-800"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Refresh Leads
+            </button>
+          </div>
+
           <section className="space-y-3">
             <h2 className="text-lg font-semibold">Buyer Enquiries ({leads.enquiries.length})</h2>
             {leads.enquiries.length === 0 ? (
@@ -917,12 +942,29 @@ export const AdminConsoleView: React.FC<Props> = ({
                     className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#13161B] p-4 flex flex-wrap items-center justify-between gap-4"
                   >
                     <div className="space-y-1 max-w-xl">
-                      <div className="text-sm font-semibold">
-                        {String(e.buyer_name)} · {String(e.buyer_email)} · {String(e.buyerPhone)}
+                      <div className="text-sm font-semibold flex flex-wrap items-center gap-2">
+                        <span>{String(e.buyer_name || 'Customer')}</span>
+                        {e.buyer_email ? (
+                          <a
+                            href={`mailto:${e.buyer_email}`}
+                            className="text-xs font-normal text-blue-600 dark:text-blue-400 hover:underline"
+                          >
+                            {String(e.buyer_email)}
+                          </a>
+                        ) : null}
+                        {e.buyerPhone ? (
+                          <a
+                            href={`tel:${String(e.buyerPhone).replace(/\s+/g, '')}`}
+                            className="text-xs font-normal text-emerald-600 dark:text-emerald-400 hover:underline"
+                          >
+                            {String(e.buyerPhone)}
+                          </a>
+                        ) : null}
                       </div>
-                      <div className="text-xs text-[#C84B16]">
-                        {String(e.year)} {String(e.brand)} {String(e.model)}
-                        {e.offer_price ? ` · Offer: ${formatINR(Number(e.offer_price))}` : ''}
+                      <div className="text-xs text-[#C84B16] font-medium">
+                        {e.year ? `${String(e.year)} ` : ''}{String(e.brand || '')} {String(e.model || 'Motorcycle')}
+                        {e.asking_price ? ` · Asking ${formatINR(Number(e.asking_price))}` : ''}
+                        {e.offer_price ? ` · Customer Offer: ${formatINR(Number(e.offer_price))}` : ''}
                       </div>
                       <p className="text-xs text-neutral-600 dark:text-neutral-400">{String(e.message)}</p>
                     </div>
@@ -964,13 +1006,39 @@ export const AdminConsoleView: React.FC<Props> = ({
                     key={String(t.id)}
                     className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#13161B] p-4 flex flex-wrap items-center justify-between gap-4"
                   >
-                    <div className="space-y-1">
-                      <div className="text-sm font-semibold">
-                        {String(t.buyer_name)} · {String(t.year)} {String(t.brand)} {String(t.model)}
+                    <div className="space-y-1 max-w-xl">
+                      <div className="text-sm font-semibold flex flex-wrap items-center gap-2">
+                        <span>{String(t.buyer_name || 'Customer')}</span>
+                        {t.buyer_email ? (
+                          <a
+                            href={`mailto:${t.buyer_email}`}
+                            className="text-xs font-normal text-blue-600 dark:text-blue-400 hover:underline"
+                          >
+                            {String(t.buyer_email)}
+                          </a>
+                        ) : null}
+                        {t.buyerPhone ? (
+                          <a
+                            href={`tel:${String(t.buyerPhone).replace(/\s+/g, '')}`}
+                            className="text-xs font-normal text-emerald-600 dark:text-emerald-400 hover:underline"
+                          >
+                            {String(t.buyerPhone)}
+                          </a>
+                        ) : null}
                       </div>
-                      <div className="text-xs text-neutral-500">
-                        {String(t.preferred_date)} · {String(t.preferred_slot)} · {String(t.branch_name || '')}
+                      <div className="text-xs text-[#C84B16] font-medium">
+                        {t.year ? `${String(t.year)} ` : ''}{String(t.brand || '')} {String(t.model || 'Motorcycle')}
+                        {' · '}
+                        <span className="text-neutral-700 dark:text-neutral-300">
+                          Slot: {String(t.preferred_date)} ({String(t.preferred_slot)})
+                        </span>
+                        {t.branch_name ? ` · Branch: ${String(t.branch_name)}` : ''}
                       </div>
+                      {Boolean(t.notes) && (
+                        <p className="text-xs text-neutral-600 dark:text-neutral-400 italic">
+                          &ldquo;{String(t.notes)}&rdquo;
+                        </p>
+                      )}
                     </div>
                     <select
                       value={String(t.status)}
@@ -1010,15 +1078,35 @@ export const AdminConsoleView: React.FC<Props> = ({
                     key={String(ti.id)}
                     className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#13161B] p-4 flex flex-wrap items-center justify-between gap-4"
                   >
-                    <div className="space-y-1">
-                      <div className="text-sm font-semibold">
-                        {String(ti.year)} {String(ti.brand)} {String(ti.model)} · Expected{' '}
-                        {formatINR(Number(ti.expected_price))}
+                    <div className="space-y-1 max-w-xl">
+                      <div className="text-sm font-semibold flex flex-wrap items-center gap-2">
+                        <span>{String(ti.owner_name)}</span>
+                        {ti.owner_email ? (
+                          <a
+                            href={`mailto:${ti.owner_email}`}
+                            className="text-xs font-normal text-blue-600 dark:text-blue-400 hover:underline"
+                          >
+                            {String(ti.owner_email)}
+                          </a>
+                        ) : null}
+                        {ti.ownerPhone ? (
+                          <a
+                            href={`tel:${String(ti.ownerPhone).replace(/\s+/g, '')}`}
+                            className="text-xs font-normal text-emerald-600 dark:text-emerald-400 hover:underline"
+                          >
+                            {String(ti.ownerPhone)}
+                          </a>
+                        ) : null}
+                        <span className="text-xs text-neutral-500 font-normal">({String(ti.reg_city)})</span>
                       </div>
-                      <div className="text-xs text-neutral-500">
-                        {String(ti.owner_name)} ({String(ti.owner_email)}) · {formatKm(Number(ti.km_driven))} ·{' '}
-                        {String(ti.reg_city)}
+                      <div className="text-xs text-[#C84B16] font-medium">
+                        {String(ti.year)} {String(ti.brand)} {String(ti.model)} · {formatKm(Number(ti.km_driven))} · Expected: {formatINR(Number(ti.expected_price))}
                       </div>
+                      {Boolean(ti.condition_notes) && (
+                        <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                          {String(ti.condition_notes)}
+                        </p>
+                      )}
                     </div>
                     <select
                       value={String(ti.pipeline_status)}

@@ -315,7 +315,7 @@ authRouter.post('/register', async (req, res) => {
     | undefined;
   const businessName = dealerRow ? JSON.parse(dealerRow.value_json).businessName || 'Dakshin Motors' : 'Dakshin Motors';
   const mailResult = await sendVerificationOtpEmail(email, parsed.data.name, otp, businessName);
-  const canPreviewOtp = env.NODE_ENV !== 'production' && !env.RESEND_API_KEY && !process.env.SMTP_HOST && !mailResult.sent;
+  const canPreviewOtp = env.NODE_ENV !== 'production' && !mailResult.sent;
   res.status(201).json({
     token: session.rawToken,
     user: {id: userId, email, name: parsed.data.name, role: 'BUYER', emailVerified: false, mfaEnabled: false},
@@ -477,7 +477,7 @@ authRouter.post('/verify-email/send', requireAuth, async (req, res) => {
     | undefined;
   const businessName = dealerRow ? JSON.parse(dealerRow.value_json).businessName || 'Dakshin Motors' : 'Dakshin Motors';
   const mailResult = await sendVerificationOtpEmail(req.authUser!.email, req.authUser!.name, otp, businessName);
-  const canPreviewOtp = env.NODE_ENV !== 'production' && !env.RESEND_API_KEY && !process.env.SMTP_HOST && !mailResult.sent;
+  const canPreviewOtp = env.NODE_ENV !== 'production' && !mailResult.sent;
   res.json({
     sent: true,
     ...(canPreviewOtp ? {devPreviewOtp: otp} : {}),
@@ -555,9 +555,9 @@ authRouter.post('/password-reset/request', async (req, res) => {
       | {value_json: string}
       | undefined;
     const businessName = dealerRow ? JSON.parse(dealerRow.value_json).businessName || 'Dakshin Motors' : 'Dakshin Motors';
-    await sendPasswordResetEmail(user.email, rawToken, businessName);
+    const mailResult = await sendPasswordResetEmail(user.email, rawToken, businessName);
 
-    if (env.NODE_ENV !== 'production' && !env.RESEND_API_KEY && !process.env.SMTP_HOST) {
+    if (env.NODE_ENV !== 'production' && !mailResult.sent) {
       devPreviewToken = rawToken;
     }
     writeAuditLog({
@@ -628,9 +628,75 @@ authRouter.post('/password-reset/confirm', async (req, res) => {
 });
 
 // ---------------------------------------------------------------------------
-// TOTP MFA Setup & Verification
+// Authenticated Password Change (Profile Page)
 // ---------------------------------------------------------------------------
-authRouter.post('/mfa/setup', requireAuth, async (req, res) => {
+authRouter.post('/change-password', requireAuth, async (req, res) => {
+  const rl = checkRateLimit(`pwchange:${req.authUser!.id}`, 8, 15 * 60 * 1000);
+  if (!rl.allowed) {
+    res.status(429).json({error: `Too many password change attempts. Retry in ${rl.retryAfterSec}s.`});
+    return;
+  }
+
+  const schema = z.object({
+    currentPassword: z.string().min(1, 'Current password is required').max(128),
+    newPassword: z.string().min(12, 'New password must be at least 12 characters').max(128),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({error: parsed.error.issues[0]?.message || 'Invalid password payload'});
+    return;
+  }
+
+  const row = db
+    .prepare(`SELECT password_hash FROM users WHERE id = ? AND deleted_at IS NULL`)
+    .get(req.authUser!.id) as {password_hash: string} | undefined;
+  if (!row) {
+    res.status(404).json({error: 'Account not found'});
+    return;
+  }
+
+  const validCurrent = await verifyPassword(parsed.data.currentPassword, row.password_hash);
+  if (!validCurrent) {
+    res.status(400).json({error: 'Current password is incorrect'});
+    return;
+  }
+  if (parsed.data.currentPassword === parsed.data.newPassword) {
+    res.status(400).json({error: 'New password must be different from your current password'});
+    return;
+  }
+
+  const breached = await checkBreachedPassword(parsed.data.newPassword);
+  if (breached.breached) {
+    res.status(400).json({error: 'This password appeared in public data breaches. Choose a unique passphrase.'});
+    return;
+  }
+
+  const now = new Date().toISOString();
+  const nextHash = await hashPassword(parsed.data.newPassword);
+  db.prepare(`UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?`).run(nextHash, now, req.authUser!.id);
+  // Revoke other sessions while keeping current session active
+  db.prepare(`UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND id != ? AND revoked_at IS NULL`).run(
+    now,
+    req.authUser!.id,
+    req.authUser!.sessionId
+  );
+
+  writeAuditLog({
+    actorId: req.authUser!.id,
+    actorEmail: req.authUser!.email,
+    actorRole: req.authUser!.role,
+    action: 'PASSWORD_CHANGED',
+    entityType: 'Auth',
+    ipAddress: getClientIp(req),
+  });
+
+  res.json({ok: true});
+});
+
+// ---------------------------------------------------------------------------
+// TOTP MFA Setup & Verification (Staff & Super Admin only)
+// ---------------------------------------------------------------------------
+authRouter.post('/mfa/setup', requireRole('SUPER_ADMIN', 'STAFF'), async (req, res) => {
   const rl = checkRateLimit(`mfa-setup:${req.authUser!.id}`, 10, 15 * 60 * 1000);
   if (!rl.allowed) {
     res.status(429).json({error: `Too many MFA setup attempts. Retry in ${rl.retryAfterSec}s.`});
@@ -659,7 +725,7 @@ authRouter.post('/mfa/setup', requireAuth, async (req, res) => {
   res.json({secret, qrDataUrl, backupCodes});
 });
 
-authRouter.post('/mfa/verify', requireAuth, (req, res) => {
+authRouter.post('/mfa/verify', requireRole('SUPER_ADMIN', 'STAFF'), (req, res) => {
   const rl = checkRateLimit(`mfa-verify:${req.authUser!.id}`, 10, 15 * 60 * 1000);
   if (!rl.allowed) {
     res.status(429).json({error: `Too many 2FA verification attempts. Retry in ${rl.retryAfterSec}s.`});

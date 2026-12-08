@@ -40,6 +40,7 @@ interface Props {
   compareIds: Set<string>;
   onBack: () => void;
   onOpenVehicle: (slug: string) => void;
+  onOpenAdmin: () => void;
   onRequireAuth: () => void;
   onToggleSave: (id: string) => void;
   onToggleCompare: (id: string) => void;
@@ -55,11 +56,13 @@ export const VehicleDetailView: React.FC<Props> = ({
   compareIds,
   onBack,
   onOpenVehicle,
+  onOpenAdmin,
   onRequireAuth,
   onToggleSave,
   onToggleCompare,
   onNotify,
 }) => {
+  const isStaffOrAdmin = Boolean(user && ['SUPER_ADMIN', 'STAFF'].includes(user.role));
   const [loading, setLoading] = useState(true);
   const [vehicle, setVehicle] = useState<Vehicle | null>(null);
   const [branch, setBranch] = useState<Branch | null>(null);
@@ -166,11 +169,21 @@ export const VehicleDetailView: React.FC<Props> = ({
     `Hello ${dealer.businessName}, I want details on ${vehicle.year} ${vehicle.brand} ${vehicle.model} (${formatINR(vehicle.askingPrice)}). Link: ${window.location.href}`
   )}`;
 
+  const minOfferPrice = Math.max(10000, Math.round(vehicle.askingPrice * 0.6));
+  const maxOfferPrice = vehicle.askingPrice;
+
   const handleEnquirySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) {
       onRequireAuth();
       return;
+    }
+    const parsedOffer = offerPrice.trim() ? Number(offerPrice) : null;
+    if (parsedOffer !== null) {
+      if (!Number.isFinite(parsedOffer) || parsedOffer < minOfferPrice || parsedOffer > maxOfferPrice) {
+        onNotify(`Offer price must be between ${formatINR(minOfferPrice)} and ${formatINR(maxOfferPrice)}.`, 'err');
+        return;
+      }
     }
     setSubmitting(true);
     try {
@@ -180,11 +193,13 @@ export const VehicleDetailView: React.FC<Props> = ({
           vehicleId: vehicle.id,
           phone,
           message,
-          offerPrice: offerPrice ? Number(offerPrice) : null,
+          offerPrice: parsedOffer,
         }),
       });
       onNotify('Enquiry submitted! Our showroom advisor will reach out shortly.', 'ok');
       setActiveAction('none');
+      setPhone('');
+      setOfferPrice('');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Unable to send enquiry', 'err');
     } finally {
@@ -212,6 +227,7 @@ export const VehicleDetailView: React.FC<Props> = ({
       });
       onNotify('Test ride slot requested! Confirmation sent to your account.', 'ok');
       setActiveAction('none');
+      setPhone('');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Unable to book test ride', 'err');
     } finally {
@@ -259,30 +275,42 @@ export const VehicleDetailView: React.FC<Props> = ({
             <Copy className="w-3.5 h-3.5" />
             Copy Link
           </button>
-          <button
-            type="button"
-            onClick={() => onToggleCompare(vehicle.id)}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
-              compareIds.has(vehicle.id)
-                ? 'bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 border-transparent'
-                : 'border-neutral-200 dark:border-neutral-800 hover:bg-neutral-100 dark:hover:bg-neutral-800'
-            }`}
-          >
-            <GitCompareArrows className="w-3.5 h-3.5" />
-            {compareIds.has(vehicle.id) ? 'Comparing' : 'Compare'}
-          </button>
-          <button
-            type="button"
-            onClick={() => onToggleSave(vehicle.id)}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
-              savedIds.has(vehicle.id)
-                ? 'bg-[#C84B16] text-white border-transparent'
-                : 'border-neutral-200 dark:border-neutral-800 hover:bg-neutral-100 dark:hover:bg-neutral-800'
-            }`}
-          >
-            <Heart className={`w-3.5 h-3.5 ${savedIds.has(vehicle.id) ? 'fill-current' : ''}`} />
-            {savedIds.has(vehicle.id) ? 'Saved' : 'Save'}
-          </button>
+          {!isStaffOrAdmin ? (
+            <>
+              <button
+                type="button"
+                onClick={() => onToggleCompare(vehicle.id)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
+                  compareIds.has(vehicle.id)
+                    ? 'bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 border-transparent'
+                    : 'border-neutral-200 dark:border-neutral-800 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+                }`}
+              >
+                <GitCompareArrows className="w-3.5 h-3.5" />
+                {compareIds.has(vehicle.id) ? 'Comparing' : 'Compare'}
+              </button>
+              <button
+                type="button"
+                onClick={() => onToggleSave(vehicle.id)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
+                  savedIds.has(vehicle.id)
+                    ? 'bg-[#C84B16] text-white border-transparent'
+                    : 'border-neutral-200 dark:border-neutral-800 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+                }`}
+              >
+                <Heart className={`w-3.5 h-3.5 ${savedIds.has(vehicle.id) ? 'fill-current' : ''}`} />
+                {savedIds.has(vehicle.id) ? 'Saved' : 'Save'}
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={onOpenAdmin}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#C84B16] text-white text-xs font-semibold hover:bg-[#AD3E10]"
+            >
+              Manage in Dealer Console
+            </button>
+          )}
         </div>
       </div>
 
@@ -467,7 +495,23 @@ export const VehicleDetailView: React.FC<Props> = ({
               <span>{formatOwners(vehicle.ownerCount)}</span>
             </div>
 
-            {vehicle.status !== 'Sold' ? (
+            {isStaffOrAdmin ? (
+              <div className="rounded-lg bg-neutral-100 dark:bg-neutral-800/80 p-4 space-y-2.5 text-xs">
+                <div className="font-semibold text-neutral-900 dark:text-neutral-100">
+                  Showroom Staff Preview
+                </div>
+                <p className="text-neutral-600 dark:text-neutral-400">
+                  You are signed in as {user?.role === 'SUPER_ADMIN' ? 'Super Admin' : 'Staff'}. Edit pricing, upload 360° photos, or generate promo reels inside the Dealer Console.
+                </p>
+                <button
+                  type="button"
+                  onClick={onOpenAdmin}
+                  className="w-full py-2.5 rounded-lg bg-[#C84B16] hover:bg-[#AD3E10] text-white text-xs font-semibold"
+                >
+                  Open Dealer Console
+                </button>
+              </div>
+            ) : vehicle.status !== 'Sold' ? (
               <div className="space-y-2.5">
                 <div className="grid grid-cols-2 gap-2.5">
                   <button
@@ -530,14 +574,12 @@ export const VehicleDetailView: React.FC<Props> = ({
             )}
 
             {/* Inline Enquiry Form */}
-            {activeAction === 'enquire' && (
+            {!isStaffOrAdmin && activeAction === 'enquire' && (
               <form onSubmit={handleEnquirySubmit} className="pt-4 border-t border-neutral-200 dark:border-neutral-800 space-y-3">
                 <h3 className="text-sm font-semibold">Send Direct Enquiry</h3>
-                {!user?.emailVerified && (
-                  <p className="text-xs text-amber-700 dark:text-amber-400">
-                    Please verify your email in Account before submitting enquiries.
-                  </p>
-                )}
+                <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                  Direct connection with our showroom sales advisor for this vehicle.
+                </p>
                 <input
                   type="tel"
                   required
@@ -547,13 +589,21 @@ export const VehicleDetailView: React.FC<Props> = ({
                   className="w-full px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm"
                 />
                 {vehicle.negotiable && (
-                  <input
-                    type="number"
-                    placeholder="Optional offer price in INR"
-                    value={offerPrice}
-                    onChange={(e) => setOfferPrice(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm"
-                  />
+                  <div className="space-y-1">
+                    <input
+                      type="number"
+                      min={minOfferPrice}
+                      max={maxOfferPrice}
+                      step={500}
+                      placeholder={`Optional offer in INR (${formatINR(minOfferPrice)} – ${formatINR(maxOfferPrice)})`}
+                      value={offerPrice}
+                      onChange={(e) => setOfferPrice(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm font-mono-tabular"
+                    />
+                    <p className="text-[11px] text-neutral-500">
+                      Acceptable offer range: {formatINR(minOfferPrice)} to {formatINR(maxOfferPrice)}
+                    </p>
+                  </div>
                 )}
                 <textarea
                   rows={3}
@@ -694,6 +744,7 @@ export const VehicleDetailView: React.FC<Props> = ({
                 vehicle={s}
                 isSaved={savedIds.has(s.id)}
                 isCompared={compareIds.has(s.id)}
+                hideBuyerActions={isStaffOrAdmin}
                 onOpen={onOpenVehicle}
                 onToggleSave={onToggleSave}
                 onToggleCompare={onToggleCompare}
@@ -713,8 +764,8 @@ export const VehicleDetailView: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Slim Mobile Sticky CTA Bar (<= 56px, well under 15% mobile viewport cap) */}
-      {vehicle.status !== 'Sold' && (
+      {/* Slim Mobile Sticky CTA Bar (<= 56px, well under 15% mobile viewport cap; Buyers & Guests only) */}
+      {!isStaffOrAdmin && vehicle.status !== 'Sold' && (
         <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-14 bg-white/95 dark:bg-[#13161B]/95 backdrop-blur-md border-t border-neutral-200 dark:border-neutral-800 px-3 flex items-center gap-2">
           <a
             href={user ? `tel:${dealer.phone.replace(/\s+/g, '')}` : '#'}

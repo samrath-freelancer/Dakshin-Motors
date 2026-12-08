@@ -19,6 +19,6 @@ services:
       - key: RESEND_API_KEY
         sync: false
       - key: EMAIL_FROM
-        value: noreply@dakshinmotors.in
+        value: Dakshin Motors <onboarding@resend.dev>
       - key: ADMIN_SETUP_TOKEN
         sync: false

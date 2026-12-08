@@ -22,6 +22,8 @@ export const AuthView: React.FC<Props> = ({needsAdminBootstrap, requiresSetupTok
   const [password, setPassword] = useState('');
   const [setupToken, setSetupToken] = useState('');
   const [totpCode, setTotpCode] = useState('');
+  const [backupCode, setBackupCode] = useState('');
+  const [useBackupCode, setUseBackupCode] = useState(false);
   const [mfaPrompted, setMfaPrompted] = useState(false);
   const [dpdpConsent, setDpdpConsent] = useState(false);
 
@@ -88,7 +90,11 @@ export const AuthView: React.FC<Props> = ({needsAdminBootstrap, requiresSetupTok
         '/api/v1/auth/login',
         {
           method: 'POST',
-          body: JSON.stringify({email, password, ...(mfaPrompted ? {totpCode} : {})}),
+          body: JSON.stringify({
+            email,
+            password,
+            ...(mfaPrompted ? (useBackupCode ? {backupCode} : {totpCode}) : {}),
+          }),
         }
       );
       if (res.mfaRequired) {
@@ -305,6 +311,9 @@ export const AuthView: React.FC<Props> = ({needsAdminBootstrap, requiresSetupTok
       {mode === 'login' && (
         <form onSubmit={handleLogin} className="space-y-3.5">
           <h2 className="text-lg font-semibold">Sign in to your account</h2>
+          <p className="text-xs text-neutral-500 dark:text-neutral-400">
+            Works for Buyers, Dealership Staff, and Super Admins.
+          </p>
           <input
             type="email"
             required
@@ -322,18 +331,74 @@ export const AuthView: React.FC<Props> = ({needsAdminBootstrap, requiresSetupTok
             className="w-full px-3 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm"
           />
           {mfaPrompted && (
-            <input
-              type="text"
-              required
-              placeholder="6-digit Authenticator Code"
-              value={totpCode}
-              onChange={(e) => setTotpCode(e.target.value)}
-              className="w-full px-3 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm font-mono-tabular"
-            />
+            <div className="space-y-2">
+              {!useBackupCode ? (
+                <input
+                  type="text"
+                  required
+                  placeholder="6-digit Authenticator Code"
+                  value={totpCode}
+                  onChange={(e) => setTotpCode(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm font-mono-tabular"
+                />
+              ) : (
+                <input
+                  type="text"
+                  required
+                  placeholder="Single-use Backup Code (e.g. A1B2C-3D4E5)"
+                  value={backupCode}
+                  onChange={(e) => setBackupCode(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm font-mono-tabular"
+                />
+              )}
+              <button
+                type="button"
+                onClick={() => setUseBackupCode((v) => !v)}
+                className="text-xs text-[#C84B16] hover:underline"
+              >
+                {useBackupCode ? 'Use 6-digit authenticator code instead' : 'Lost device? Use a backup code'}
+              </button>
+            </div>
           )}
           <button type="submit" disabled={busy} className="w-full py-2.5 rounded-lg bg-[#C84B16] text-white text-sm font-semibold">
             {busy ? 'Signing in...' : 'Sign In'}
           </button>
+
+          <div className="rounded-lg bg-neutral-100 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-3 text-xs space-y-2">
+            <div className="font-semibold text-neutral-800 dark:text-neutral-200 flex items-center justify-between">
+              <span>Showroom Demo Accounts</span>
+              <span className="text-[10px] uppercase font-bold text-[#C84B16] px-1.5 py-0.5 rounded bg-orange-100 dark:bg-orange-950/60">Ready</span>
+            </div>
+            <div className="space-y-1 text-neutral-600 dark:text-neutral-400">
+              <div className="flex items-center justify-between gap-2">
+                <span>Admin: <strong className="font-mono-tabular">admin@dakshinmotors.in</strong></span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEmail('admin@dakshinmotors.in');
+                    setPassword('DakshinAdmin2026!');
+                  }}
+                  className="text-xs font-semibold text-[#C84B16] hover:underline"
+                >
+                  Fill Admin
+                </button>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span>Buyer: <strong className="font-mono-tabular">priya.v@example.in</strong></span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEmail('priya.v@example.in');
+                    setPassword('DakshinBuyer2026!');
+                  }}
+                  className="text-xs font-semibold text-[#C84B16] hover:underline"
+                >
+                  Fill Buyer
+                </button>
+              </div>
+            </div>
+          </div>
+
           <button
             type="button"
             onClick={() => setMode('reset')}

@@ -25,7 +25,7 @@ import {OfflineIndicator, PWAInstallButton} from './components/PWAInstallButton.
 import {TradeInView} from './components/TradeInView.tsx';
 import {VehicleCard} from './components/VehicleCard.tsx';
 import {VehicleDetailView} from './components/VehicleDetailView.tsx';
-import {apiFetch} from './lib/api.ts';
+import {apiFetch, setAuthToken} from './lib/api.ts';
 import {formatINR} from './lib/format.ts';
 import {type Locale, t} from './lib/i18n.ts';
 import type {AuthUser, Branch, DealerProfile, MusicTrack, Vehicle} from './types.ts';
@@ -119,6 +119,14 @@ export default function App() {
     window.scrollTo({top: 0, behavior: 'smooth'});
   };
 
+  const handleLogout = () => {
+    setAuthToken(null);
+    setUser(null);
+    setSavedIds(new Set());
+    setCompareIds(new Set());
+    navigate('/');
+  };
+
   const refreshAuthAndActivity = async () => {
     try {
       const auth = await apiFetch<{
@@ -130,7 +138,7 @@ export default function App() {
       setNeedsAdminBootstrap(auth.needsAdminBootstrap);
       setRequiresSetupToken(auth.requiresSetupToken);
       setUser(auth.user);
-      if (auth.user) {
+      if (auth.user && auth.user.role === 'BUYER') {
         const act = await apiFetch<{wishlist: Vehicle[]; compare: Vehicle[]}>('/api/v1/my/activity');
         setSavedIds(new Set(act.wishlist.map((v) => v.id)));
         setCompareIds(new Set(act.compare.map((v) => v.id)));
@@ -180,8 +188,12 @@ export default function App() {
 
   const handleToggleSave = async (vehicleId: string) => {
     if (!user) {
-      notify('Sign in to save motorcycles to your wishlist.', 'err');
+      notify('Sign in as a buyer to save motorcycles to your wishlist.', 'err');
       navigate('/account');
+      return;
+    }
+    if (user.role !== 'BUYER') {
+      notify('Wishlist is available for buyer accounts only.', 'err');
       return;
     }
     const prev = new Set(savedIds);
@@ -201,8 +213,12 @@ export default function App() {
 
   const handleToggleCompare = async (vehicleId: string) => {
     if (!user) {
-      notify('Sign in to compare motorcycles side by side.', 'err');
+      notify('Sign in as a buyer to compare motorcycles side by side.', 'err');
       navigate('/account');
+      return;
+    }
+    if (user.role !== 'BUYER') {
+      notify('Side-by-side comparison cart is for buyer accounts only.', 'err');
       return;
     }
     const prev = new Set(compareIds);
@@ -324,7 +340,7 @@ export default function App() {
             {dealer.businessName}
           </a>
 
-          {/* Zone 2: 5 concise single-line text nav links */}
+          {/* Zone 2: Concise role-aware nav links */}
           <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-neutral-600 dark:text-neutral-400">
             <button
               type="button"
@@ -340,26 +356,30 @@ export default function App() {
             >
               {t(locale, 'nav_inventory')}
             </button>
-            <button
-              type="button"
-              onClick={() => navigate('/sell')}
-              className={`hover:text-neutral-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0 ${pathname === '/sell' ? 'text-neutral-900 dark:text-white underline underline-offset-8' : ''}`}
-            >
-              {t(locale, 'nav_sell')}
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/compare')}
-              className={`hover:text-neutral-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0 ${pathname === '/compare' ? 'text-neutral-900 dark:text-white underline underline-offset-8' : ''}`}
-            >
-              {t(locale, 'nav_compare')} ({compareIds.size})
-            </button>
+            {!isStaffOrAdmin && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => navigate('/sell')}
+                  className={`hover:text-neutral-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0 ${pathname === '/sell' ? 'text-neutral-900 dark:text-white underline underline-offset-8' : ''}`}
+                >
+                  {t(locale, 'nav_sell')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate('/compare')}
+                  className={`hover:text-neutral-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0 ${pathname === '/compare' ? 'text-neutral-900 dark:text-white underline underline-offset-8' : ''}`}
+                >
+                  {t(locale, 'nav_compare')} ({compareIds.size})
+                </button>
+              </>
+            )}
             <button
               type="button"
               onClick={() => navigate('/account')}
               className={`hover:text-neutral-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0 ${pathname === '/account' ? 'text-neutral-900 dark:text-white underline underline-offset-8' : ''}`}
             >
-              {t(locale, 'nav_account')}
+              {isStaffOrAdmin ? 'Profile' : t(locale, 'nav_account')}
             </button>
           </nav>
 
@@ -391,9 +411,13 @@ export default function App() {
               {[
                 {label: t(locale, 'nav_showroom'), target: '/'},
                 {label: t(locale, 'nav_inventory'), target: '/inventory'},
-                {label: t(locale, 'nav_sell'), target: '/sell'},
-                {label: `${t(locale, 'nav_compare')} (${compareIds.size})`, target: '/compare'},
-                {label: t(locale, 'nav_account'), target: '/account'},
+                ...(!isStaffOrAdmin
+                  ? [
+                      {label: t(locale, 'nav_sell'), target: '/sell'},
+                      {label: `${t(locale, 'nav_compare')} (${compareIds.size})`, target: '/compare'},
+                    ]
+                  : []),
+                {label: isStaffOrAdmin ? 'Profile' : t(locale, 'nav_account'), target: '/account'},
                 {label: isStaffOrAdmin ? 'Dealer Console' : 'Staff Sign In', target: '/admin'},
                 {label: 'Privacy & DPDP', target: '/privacy'},
                 {label: 'Terms of Sale', target: '/terms'},
@@ -577,6 +601,7 @@ export default function App() {
                       vehicle={v}
                       isSaved={savedIds.has(v.id)}
                       isCompared={compareIds.has(v.id)}
+                      hideBuyerActions={isStaffOrAdmin}
                       onOpen={(slug) => navigate(`/bikes/${slug}`)}
                       onToggleSave={(id) => void handleToggleSave(id)}
                       onToggleCompare={(id) => void handleToggleCompare(id)}
@@ -601,6 +626,7 @@ export default function App() {
                         vehicle={sv}
                         isSaved={false}
                         isCompared={false}
+                        hideBuyerActions
                         onOpen={(slug) => navigate(`/bikes/${slug}`)}
                         onToggleSave={() => {}}
                         onToggleCompare={() => {}}
@@ -804,6 +830,7 @@ export default function App() {
                     vehicle={v}
                     isSaved={savedIds.has(v.id)}
                     isCompared={compareIds.has(v.id)}
+                    hideBuyerActions={isStaffOrAdmin}
                     onOpen={(slug) => navigate(`/bikes/${slug}`)}
                     onToggleSave={(id) => void handleToggleSave(id)}
                     onToggleCompare={(id) => void handleToggleCompare(id)}
@@ -825,6 +852,7 @@ export default function App() {
             compareIds={compareIds}
             onBack={() => navigate('/inventory')}
             onOpenVehicle={(slug) => navigate(`/bikes/${slug}`)}
+            onOpenAdmin={() => navigate('/admin')}
             onRequireAuth={() => navigate('/account')}
             onToggleSave={(id) => void handleToggleSave(id)}
             onToggleCompare={(id) => void handleToggleCompare(id)}
@@ -832,20 +860,50 @@ export default function App() {
           />
         )}
 
-        {/* COMPARE PAGE */}
-        {pathname === '/compare' && (
-          <CompareView
-            vehicles={compareVehicles}
-            onRemove={(id) => void handleToggleCompare(id)}
-            onOpenVehicle={(slug) => navigate(`/bikes/${slug}`)}
-            onBrowse={() => navigate('/inventory')}
-          />
-        )}
+        {/* COMPARE PAGE (Buyers & Guests only) */}
+        {pathname === '/compare' &&
+          (isStaffOrAdmin ? (
+            <div className="max-w-xl mx-auto px-4 py-16 text-center space-y-4">
+              <p className="text-sm text-neutral-600 dark:text-neutral-400">
+                Side-by-side comparison is designed for buyers. Manage your dealership inventory directly inside the Dealer Console.
+              </p>
+              <button
+                type="button"
+                onClick={() => navigate('/admin')}
+                className="px-4 py-2 rounded-lg bg-[#C84B16] text-white text-xs font-semibold"
+              >
+                Open Dealer Console
+              </button>
+            </div>
+          ) : (
+            <CompareView
+              vehicles={compareVehicles}
+              onRemove={(id) => void handleToggleCompare(id)}
+              onOpenVehicle={(slug) => navigate(`/bikes/${slug}`)}
+              onBrowse={() => navigate('/inventory')}
+            />
+          ))}
 
-        {/* SELL / TRADE-IN PAGE */}
-        {pathname === '/sell' && <TradeInView onNotify={notify} />}
+        {/* SELL / TRADE-IN PAGE (Buyers & Guests only) */}
+        {pathname === '/sell' &&
+          (isStaffOrAdmin ? (
+            <div className="max-w-xl mx-auto px-4 py-16 text-center space-y-4">
+              <p className="text-sm text-neutral-600 dark:text-neutral-400">
+                Dealership staff receive and review incoming trade-in appraisals inside the Leads Inbox.
+              </p>
+              <button
+                type="button"
+                onClick={() => navigate('/admin')}
+                className="px-4 py-2 rounded-lg bg-[#C84B16] text-white text-xs font-semibold"
+              >
+                View Trade-In Leads
+              </button>
+            </div>
+          ) : (
+            <TradeInView onNotify={notify} />
+          ))}
 
-        {/* ACCOUNT / AUTH PAGE */}
+        {/* ACCOUNT / PROFILE PAGE */}
         {pathname === '/account' &&
           (!user ? (
             <AuthView
@@ -861,11 +919,9 @@ export default function App() {
             <BuyerPortalView
               user={user}
               onOpenVehicle={(slug) => navigate(`/bikes/${slug}`)}
+              onOpenAdmin={() => navigate('/admin')}
               onRefreshActivity={() => void refreshAuthAndActivity()}
-              onLogout={() => {
-                setUser(null);
-                navigate('/');
-              }}
+              onLogout={handleLogout}
               onNotify={notify}
             />
           ))}
@@ -1011,9 +1067,11 @@ export default function App() {
             <button type="button" onClick={() => navigate('/inventory')} className="hover:underline">
               {t(locale, 'nav_inventory')}
             </button>
-            <button type="button" onClick={() => navigate('/sell')} className="hover:underline">
-              {t(locale, 'nav_sell')}
-            </button>
+            {!isStaffOrAdmin && (
+              <button type="button" onClick={() => navigate('/sell')} className="hover:underline">
+                {t(locale, 'nav_sell')}
+              </button>
+            )}
             <button type="button" onClick={() => navigate('/privacy')} className="hover:underline">
               Privacy &amp; DPDP
             </button>
@@ -1052,7 +1110,7 @@ export default function App() {
         </div>
       </footer>
 
-      {/* Mobile Bottom Nav for Buyers (Hidden on PDP where sticky CTA bar shows) */}
+      {/* Role-aware Mobile Bottom Nav (Hidden on PDP where sticky CTA bar shows) */}
       {!pathname.startsWith('/bikes/') && (
         <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-14 bg-white/95 dark:bg-[#13161B]/95 backdrop-blur-md border-t border-neutral-200 dark:border-neutral-800 flex items-center justify-around text-[11px]">
           <button type="button" onClick={() => navigate('/')} className="flex flex-col items-center gap-0.5 px-3 py-1">
@@ -1063,13 +1121,20 @@ export default function App() {
             <Search className="w-4 h-4" />
             <span>Bikes</span>
           </button>
-          <button type="button" onClick={() => navigate('/compare')} className="flex flex-col items-center gap-0.5 px-3 py-1">
-            <GitCompareArrows className="w-4 h-4" />
-            <span>Compare</span>
-          </button>
+          {isStaffOrAdmin ? (
+            <button type="button" onClick={() => navigate('/admin')} className="flex flex-col items-center gap-0.5 px-3 py-1">
+              <ShieldCheck className="w-4 h-4" />
+              <span>Console</span>
+            </button>
+          ) : (
+            <button type="button" onClick={() => navigate('/compare')} className="flex flex-col items-center gap-0.5 px-3 py-1">
+              <GitCompareArrows className="w-4 h-4" />
+              <span>Compare</span>
+            </button>
+          )}
           <button type="button" onClick={() => navigate('/account')} className="flex flex-col items-center gap-0.5 px-3 py-1">
-            {user ? <Heart className="w-4 h-4" /> : <User className="w-4 h-4" />}
-            <span>{user ? 'Saved' : 'Account'}</span>
+            {user && !isStaffOrAdmin ? <Heart className="w-4 h-4" /> : <User className="w-4 h-4" />}
+            <span>{isStaffOrAdmin ? 'Profile' : user ? 'Saved' : 'Account'}</span>
           </button>
         </nav>
       )}

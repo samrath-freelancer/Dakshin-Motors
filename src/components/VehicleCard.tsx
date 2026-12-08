@@ -7,6 +7,7 @@ interface Props {
   vehicle: Vehicle;
   isSaved: boolean;
   isCompared: boolean;
+  hideBuyerActions?: boolean;
   onOpen: (slug: string) => void;
   onToggleSave: (vehicleId: string) => void;
   onToggleCompare: (vehicleId: string) => void;
@@ -16,6 +17,7 @@ export const VehicleCard: React.FC<Props> = ({
   vehicle,
   isSaved,
   isCompared,
+  hideBuyerActions = false,
   onOpen,
   onToggleSave,
   onToggleCompare,
@@ -69,38 +71,40 @@ export const VehicleCard: React.FC<Props> = ({
           )}
         </button>
 
-        <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onToggleSave(vehicle.id);
-            }}
-            aria-label={isSaved ? 'Remove from wishlist' : 'Save to wishlist'}
-            className={`w-10 h-10 rounded-lg flex items-center justify-center backdrop-blur-sm transition-colors ${
-              isSaved
-                ? 'bg-[#C84B16] text-white'
-                : 'bg-white/85 dark:bg-neutral-900/85 text-neutral-700 dark:text-neutral-200 hover:bg-white dark:hover:bg-neutral-800'
-            }`}
-          >
-            <Heart className={`w-4 h-4 ${isSaved ? 'fill-current' : ''}`} />
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onToggleCompare(vehicle.id);
-            }}
-            aria-label={isCompared ? 'Remove from comparison' : 'Add to comparison'}
-            className={`w-10 h-10 rounded-lg flex items-center justify-center backdrop-blur-sm transition-colors ${
-              isCompared
-                ? 'bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900'
-                : 'bg-white/85 dark:bg-neutral-900/85 text-neutral-700 dark:text-neutral-200 hover:bg-white dark:hover:bg-neutral-800'
-            }`}
-          >
-            <GitCompareArrows className="w-4 h-4" />
-          </button>
-        </div>
+        {!hideBuyerActions && (
+          <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleSave(vehicle.id);
+              }}
+              aria-label={isSaved ? 'Remove from wishlist' : 'Save to wishlist'}
+              className={`w-10 h-10 rounded-lg flex items-center justify-center backdrop-blur-sm transition-colors ${
+                isSaved
+                  ? 'bg-[#C84B16] text-white'
+                  : 'bg-white/85 dark:bg-neutral-900/85 text-neutral-700 dark:text-neutral-200 hover:bg-white dark:hover:bg-neutral-800'
+              }`}
+            >
+              <Heart className={`w-4 h-4 ${isSaved ? 'fill-current' : ''}`} />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleCompare(vehicle.id);
+              }}
+              aria-label={isCompared ? 'Remove from comparison' : 'Add to comparison'}
+              className={`w-10 h-10 rounded-lg flex items-center justify-center backdrop-blur-sm transition-colors ${
+                isCompared
+                  ? 'bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900'
+                  : 'bg-white/85 dark:bg-neutral-900/85 text-neutral-700 dark:text-neutral-200 hover:bg-white dark:hover:bg-neutral-800'
+              }`}
+            >
+              <GitCompareArrows className="w-4 h-4" />
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="p-4 flex flex-col flex-1 justify-between gap-3">

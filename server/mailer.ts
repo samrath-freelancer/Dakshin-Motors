@@ -23,29 +23,58 @@ function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
+const RESEND_FALLBACK_FROM = 'Dakshin Motors <onboarding@resend.dev>';
+let useOnboardingFallback = false;
+
+async function postResendEmail(fromAddress: string, input: SendEmailInput): Promise<Response> {
+  return fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${env.RESEND_API_KEY}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      from: fromAddress,
+      to: Array.isArray(input.to) ? input.to : [input.to],
+      subject: input.subject,
+      html: input.html,
+      text: input.text,
+    }),
+  });
+}
+
 export async function sendEmail(input: SendEmailInput): Promise<SendEmailResult> {
   if (!env.RESEND_API_KEY) {
     return {sent: false, provider: 'preview'};
   }
 
   try {
-    const res = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${env.RESEND_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        from: env.EMAIL_FROM,
-        to: Array.isArray(input.to) ? input.to : [input.to],
-        subject: input.subject,
-        html: input.html,
-        text: input.text,
-      }),
-    });
+    const preferredFrom = useOnboardingFallback ? RESEND_FALLBACK_FROM : env.EMAIL_FROM;
+    let res = await postResendEmail(preferredFrom, input);
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
+      const isUnverifiedDomain = res.status === 403 && /domain is not verified/i.test(errText);
+
+      if (isUnverifiedDomain && !preferredFrom.includes('onboarding@resend.dev')) {
+        useOnboardingFallback = true;
+        logger.info('Configured EMAIL_FROM domain is not verified on Resend; using onboarding@resend.dev fallback');
+        res = await postResendEmail(RESEND_FALLBACK_FROM, input);
+        if (res.ok) {
+          const data = (await res.json().catch(() => ({}))) as {id?: string};
+          logger.info({emailId: data.id}, 'Transactional email sent via Resend fallback sender');
+          return {sent: true, provider: 'resend', id: data.id};
+        }
+        const retryErr = await res.text().catch(() => '');
+        logger.info({status: res.status, reason: retryErr.slice(0, 160)}, 'Resend fallback email skipped');
+        return {sent: false, provider: 'resend'};
+      }
+
+      if (res.status === 403 && /only send testing emails/i.test(errText)) {
+        logger.info('Resend sandbox mode only delivers to verified owner email; skipping external recipient');
+        return {sent: false, provider: 'resend'};
+      }
+
       logger.warn({status: res.status, body: errText.slice(0, 200)}, 'Resend email delivery returned non-OK status');
       return {sent: false, provider: 'resend'};
     }

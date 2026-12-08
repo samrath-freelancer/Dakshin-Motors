@@ -5,6 +5,7 @@ import sharp from 'sharp';
 import {db, STORAGE_DIRS} from './db.ts';
 import {logger} from './logger.ts';
 import {enqueueVideoGeneration, generateStudio360FramesFromCover} from './mediaWorker.ts';
+import {encryptField, hashPassword} from './security.ts';
 
 const GENERATED_ASSETS = {
   classic350: '/src/assets/images/bike_classic_350_1796755072786.jpg',
@@ -15,6 +16,10 @@ const GENERATED_ASSETS = {
   himalayan411: '/src/assets/images/bike_himalayan_adv_1796756958133.jpg',
   mt15: '/src/assets/images/bike_mt15_streetfighter_1796756958029.jpg',
   olaS1Pro: '/src/assets/images/bike_ola_electric_scooter_1796756958158.jpg',
+  hunter350: '/src/assets/images/bike_hunter_350_1796760930179.jpg',
+  speed400: '/src/assets/images/bike_triumph_speed_400_1796760928878.jpg',
+  tvsIqube: '/src/assets/images/bike_tvs_iqube_ev_1796760929813.jpg',
+  gixxerSf250: '/src/assets/images/bike_gixxer_sf250_1796760929383.jpg',
   showroom: '/src/assets/images/hero_dealership_showroom_1796755071159.jpg',
 };
 
@@ -171,9 +176,9 @@ export async function ensureSeedData(): Promise<void> {
     insertTrack.run('track-silent', 'Silent Safe (No Audio Track)', 'Neutral', 24, 1, now);
   }
 
-  // Vehicles (12 realistic Indian bikes & scooters)
-  const vehicleCount = (db.prepare(`SELECT COUNT(*) as c FROM vehicles`).get() as {c: number}).c;
-  if (vehicleCount > 0) {
+  // Vehicles (18 realistic Indian bikes & scooters — idempotent seeding per vehicle)
+  const hadVehicles = (db.prepare(`SELECT COUNT(*) as c FROM vehicles`).get() as {c: number}).c > 0;
+  if (hadVehicles) {
     // Ensure new studio cover assets & derived /media files exist on disk (self-heals after container/storage resets)
     const upgradeMap: Array<{id: string; url: string}> = [
       {id: 'veh-mt15-v2', url: GENERATED_ASSETS.mt15},
@@ -221,7 +226,6 @@ export async function ensureSeedData(): Promise<void> {
         `UPDATE vehicle_images SET thumb_url = ?, medium_url = ?, large_url = ? WHERE vehicle_id = ? AND sort_order = 2`
       ).run(detailUrl, detailUrl, detailUrl, v.id);
     }
-    return;
   }
 
   const sampleBikes = [
@@ -609,6 +613,198 @@ export async function ensureSeedData(): Promise<void> {
       views: 515,
       soldAt: '2026-12-01T14:20:00.000Z',
     },
+    {
+      id: 'veh-hunter-350',
+      slug: '2024-royal-enfield-hunter-350-bengaluru-ka01',
+      brand: 'Royal Enfield',
+      model: 'Hunter 350',
+      variant: 'Metro Rebel Blue Dual ABS',
+      year: 2024,
+      regYear: 2024,
+      kmDriven: 4800,
+      fuel: 'Petrol',
+      engineCc: 349,
+      color: 'Rebel Blue',
+      ownerCount: 1,
+      regState: 'Karnataka',
+      rtoCode: 'KA-01',
+      insuranceType: 'Comprehensive Zero-Dep',
+      insuranceValid: '2028-02-14',
+      serviceHistory: 'Authorized RE Koramangala 2-service log',
+      conditionGrade: 'A',
+      askingPrice: 154000,
+      negotiable: 1,
+      branchId: 'branch-blr',
+      locationCity: 'Bengaluru',
+      status: 'Live',
+      description:
+        'Nimble city roadster with Tripper navigation pod, factory sump guard, and spotless Rebel Blue paint. First-owner Bengaluru registration with valid zero-dep insurance.',
+      highlights: ['349cc J-Series Torque', 'Dual-Channel ABS + Alloys', 'Under Factory Warranty', 'Tripper Nav Pod'],
+      cover: GENERATED_ASSETS.hunter350,
+      has360: true,
+      hasVideo: false,
+      views: 342,
+    },
+    {
+      id: 'veh-speed-400',
+      slug: '2023-triumph-speed-400-bengaluru-ka03',
+      brand: 'Triumph',
+      model: 'Speed 400',
+      variant: 'TR-Series 40 PS USD ABS',
+      year: 2023,
+      regYear: 2023,
+      kmDriven: 3200,
+      fuel: 'Petrol',
+      engineCc: 398,
+      color: 'Carnival Red',
+      ownerCount: 1,
+      regState: 'Karnataka',
+      rtoCode: 'KA-03',
+      insuranceType: 'Comprehensive Zero-Dep',
+      insuranceValid: '2028-09-20',
+      serviceHistory: 'Keerthi Triumph Bengaluru 1st & 2nd service done',
+      conditionGrade: 'A',
+      askingPrice: 218000,
+      negotiable: 1,
+      branchId: 'branch-blr',
+      locationCity: 'Bengaluru',
+      status: 'Live',
+      description:
+        'Near-new Carnival Red Triumph Speed 400 with golden 43mm USD forks, traction control, brushed twin-skin stainless exhaust, and showroom bar-end mirrors.',
+      highlights: ['398cc 40 PS Liquid-Cooled', '43mm Golden USD Forks', 'Ride-by-Wire + Traction Control', 'Showroom Condition'],
+      cover: GENERATED_ASSETS.speed400,
+      has360: true,
+      hasVideo: false,
+      views: 468,
+    },
+    {
+      id: 'veh-tvs-iqube',
+      slug: '2023-tvs-iqube-st-electric-chennai-tn09',
+      brand: 'TVS',
+      model: 'iQube ST',
+      variant: '3.4 kWh SmartXonnect TFT',
+      year: 2023,
+      regYear: 2023,
+      kmDriven: 6100,
+      fuel: 'Electric',
+      engineCc: 0,
+      color: 'Titanium Grey Matte',
+      ownerCount: 1,
+      regState: 'Tamil Nadu',
+      rtoCode: 'TN-09',
+      insuranceType: 'Comprehensive EV',
+      insuranceValid: '2027-12-05',
+      serviceHistory: 'TVS iQube Adyar EV diagnostics 97% battery health',
+      conditionGrade: 'A',
+      askingPrice: 112000,
+      negotiable: 1,
+      branchId: 'branch-che',
+      locationCity: 'Chennai',
+      status: 'Live',
+      description:
+        'Family-friendly TVS iQube EV with whisper-quiet Bosch hub motor, 32L under-seat dual-helmet storage, reverse park assist, and portable 950W charger.',
+      highlights: ['32L Dual-Helmet Boot', '97% Battery Health Report', 'Reverse Park Assist', '100 km Real Urban Range'],
+      cover: GENERATED_ASSETS.tvsIqube,
+      has360: true,
+      hasVideo: false,
+      views: 274,
+    },
+    {
+      id: 'veh-gixxer-sf250',
+      slug: '2023-suzuki-gixxer-sf-250-pune-mh12',
+      brand: 'Suzuki',
+      model: 'Gixxer SF 250',
+      variant: 'SOCS Oil-Cooled Dual ABS',
+      year: 2023,
+      regYear: 2023,
+      kmDriven: 9400,
+      fuel: 'Petrol',
+      engineCc: 249,
+      color: 'Metallic Triton Blue',
+      ownerCount: 1,
+      regState: 'Maharashtra',
+      rtoCode: 'MH-12',
+      insuranceType: 'Comprehensive',
+      insuranceValid: '2027-08-28',
+      serviceHistory: 'Suzuki Kothrud full 3-service history',
+      conditionGrade: 'A',
+      askingPrice: 164000,
+      negotiable: 1,
+      branchId: 'branch-pun',
+      locationCity: 'Pune',
+      status: 'Live',
+      description:
+        'Clean, never-dropped Gixxer SF 250 sport-tourer featuring Suzuki oil cooling, clip-on ergonomics, twin-port muffler, and dual-channel ABS.',
+      highlights: ['249cc 26.5 PS SOCS Engine', 'Dual-Channel ABS', 'Sport-Touring Clip-Ons', 'Stock Fairing & Exhaust'],
+      cover: GENERATED_ASSETS.gixxerSf250,
+      has360: true,
+      hasVideo: false,
+      views: 251,
+    },
+    {
+      id: 'veh-chetak-ev',
+      slug: '2024-bajaj-chetak-premium-pune-mh14',
+      brand: 'Bajaj',
+      model: 'Chetak Premium',
+      variant: 'TecPac Metal Body 3.2 kWh',
+      year: 2024,
+      regYear: 2024,
+      kmDriven: 2900,
+      fuel: 'Electric',
+      engineCc: 0,
+      color: 'Brooklyn Black',
+      ownerCount: 1,
+      regState: 'Maharashtra',
+      rtoCode: 'MH-14',
+      insuranceType: 'Comprehensive EV',
+      insuranceValid: '2028-04-12',
+      serviceHistory: 'Bajaj Chetak Experience Center Pune inspected',
+      conditionGrade: 'A',
+      askingPrice: 108000,
+      negotiable: 1,
+      branchId: 'branch-pun',
+      locationCity: 'Pune',
+      status: 'Live',
+      description:
+        'All-steel body Chetak Premium with active TecPac (Hill Hold, Sport Mode, TFT turn-by-turn nav) and onboard 800W charger. Barely 2,900 km on odo.',
+      highlights: ['All-Steel IP67 Metal Body', 'Active TecPac Unlocked', 'Onboard Charger', 'Zero Scratches'],
+      cover: await createDerivedStudioImage('veh-chetak-ev', GENERATED_ASSETS.tvsIqube, '2024 Bajaj Chetak Premium · MH-14 Pune', '#0F766E'),
+      has360: false,
+      hasVideo: false,
+      views: 198,
+    },
+    {
+      id: 'veh-r15-v4',
+      slug: '2022-yamaha-r15-v4-m-chennai-tn07',
+      brand: 'Yamaha',
+      model: 'R15 V4 M',
+      variant: 'Quickshifter + Traction Control',
+      year: 2022,
+      regYear: 2022,
+      kmDriven: 10800,
+      fuel: 'Petrol',
+      engineCc: 155,
+      color: 'Metallic Grey / Racing Blue',
+      ownerCount: 1,
+      regState: 'Tamil Nadu',
+      rtoCode: 'TN-07',
+      insuranceType: 'Comprehensive',
+      insuranceValid: '2027-06-15',
+      serviceHistory: 'Yamaha Blue Square OMR Chennai log',
+      conditionGrade: 'A',
+      askingPrice: 158000,
+      negotiable: 1,
+      branchId: 'branch-che',
+      locationCity: 'Chennai',
+      status: 'Live',
+      description:
+        'Factory Quickshifter R15M edition with anodized blue fork caps, Y-Connect Bluetooth console, traction control, and clean unmolested Deltabox chassis.',
+      highlights: ['Factory Quickshifter + VVA', 'Assist & Slipper Clutch', 'Traction Control + Dual ABS', 'Y-Connect Telemetry'],
+      cover: await createDerivedStudioImage('veh-r15-v4', GENERATED_ASSETS.gixxerSf250, '2022 Yamaha R15 V4 M · TN-07 Chennai', '#1D4ED8'),
+      has360: false,
+      hasVideo: false,
+      views: 312,
+    },
   ];
 
   const insertVehicle = db.prepare(`
@@ -630,6 +826,10 @@ export async function ensureSeedData(): Promise<void> {
   `);
 
   for (const b of sampleBikes) {
+    const alreadyExists = db.prepare(`SELECT id FROM vehicles WHERE id = ?`).get(b.id);
+    if (alreadyExists) {
+      continue;
+    }
     const inspection = {
       engineCompression: 'Passed (100% nominal)',
       frameAlignment: 'Laser verified straight',
@@ -772,15 +972,142 @@ export async function ensureSeedData(): Promise<void> {
     }
   }
 
-  // Enqueue 1 real FFmpeg promo video on startup for the flagship bike so it's playable right away
-  try {
-    await enqueueVideoGeneration({
-      vehicleId: 'veh-classic-350',
-      templateStyle: 'Clean',
-      musicTrackId: 'track-ambient',
-      voiceoverEnabled: false,
-    });
-  } catch (err) {
-    logger.warn({err}, 'Seed video enqueue warning');
+  // Enqueue 1 real FFmpeg promo video on startup for the flagship bike if not yet generated
+  const hasSeedVideoJob = db.prepare(`SELECT id FROM video_jobs WHERE vehicle_id = 'veh-classic-350' LIMIT 1`).get();
+  if (!hasSeedVideoJob) {
+    try {
+      await enqueueVideoGeneration({
+        vehicleId: 'veh-classic-350',
+        templateStyle: 'Clean',
+        musicTrackId: 'track-ambient',
+        voiceoverEnabled: false,
+      });
+    } catch (err) {
+      logger.warn({err}, 'Seed video enqueue warning');
+    }
+  }
+
+  // Seed demo Super Admin user if none exists
+  const adminCount = (
+    db.prepare(`SELECT COUNT(*) as c FROM users WHERE role = 'SUPER_ADMIN' AND deleted_at IS NULL`).get() as {c: number}
+  ).c;
+  if (adminCount === 0) {
+    const adminId = 'user-admin-default';
+    const adminPassHash = await hashPassword('DakshinAdmin2026!');
+    db.prepare(
+      `INSERT INTO users (id, email, name, phone_enc, role, password_hash, email_verified, phone_verified, mfa_enabled, created_at, updated_at)
+       VALUES (?, 'admin@dakshinmotors.in', 'Showroom Admin', ?, 'SUPER_ADMIN', ?, 1, 1, 0, ?, ?)`
+    ).run(
+      adminId,
+      encryptField('+91 98450 24680'),
+      adminPassHash,
+      now,
+      now
+    );
+  }
+
+  // Seed sample demo leads (test rides & trade-ins) if empty
+  const testRideCount = (db.prepare(`SELECT COUNT(*) as c FROM test_rides`).get() as {c: number}).c;
+  if (testRideCount === 0) {
+    const buyer1Id = 'user-demo-buyer-priya';
+    const buyer2Id = 'user-demo-buyer-arjun';
+    const defaultPw = await hashPassword('DakshinBuyer2026!');
+
+    db.prepare(
+      `INSERT OR IGNORE INTO users (id, email, name, phone_enc, role, password_hash, email_verified, phone_verified, mfa_enabled, created_at, updated_at)
+       VALUES (?, 'priya.v@example.in', 'Priya Venkatesh', ?, 'BUYER', ?, 1, 1, 0, ?, ?)`
+    ).run(buyer1Id, encryptField('+91 98450 67890'), defaultPw, now, now);
+
+    db.prepare(
+      `INSERT OR IGNORE INTO users (id, email, name, phone_enc, role, password_hash, email_verified, phone_verified, mfa_enabled, created_at, updated_at)
+       VALUES (?, 'arjun.nair@example.in', 'Arjun Nair', ?, 'BUYER', ?, 1, 1, 0, ?, ?)`
+    ).run(buyer2Id, encryptField('+91 98220 54321'), defaultPw, now, now);
+
+    const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    const dayAfter = new Date(Date.now() + 172800000).toISOString().slice(0, 10);
+
+    db.prepare(
+      `INSERT INTO test_rides (id, vehicle_id, user_id, branch_id, preferred_date, preferred_slot, buyer_phone_enc, status, notes, created_at, updated_at)
+       VALUES (?, 'veh-speed-400', ?, 'branch-blr', ?, '11:00 AM – 12:30 PM', ?, 'Confirmed', 'Customer has verified driving license and helmet.', ?, ?)`
+    ).run(
+      'tr-seed-01',
+      buyer1Id,
+      tomorrow,
+      encryptField('+91 98450 67890'),
+      now,
+      now
+    );
+
+    db.prepare(
+      `INSERT INTO test_rides (id, vehicle_id, user_id, branch_id, preferred_date, preferred_slot, buyer_phone_enc, status, notes, created_at, updated_at)
+       VALUES (?, 'veh-duke-390', ?, 'branch-blr', ?, '03:00 PM – 04:30 PM', ?, 'Requested', 'Looking to upgrade from 150cc commuter bike.', ?, ?)`
+    ).run(
+      'tr-seed-02',
+      buyer2Id,
+      dayAfter,
+      encryptField('+91 98220 54321'),
+      now,
+      now
+    );
+  }
+
+  const tradeInCount = (db.prepare(`SELECT COUNT(*) as c FROM trade_in_leads`).get() as {c: number}).c;
+  if (tradeInCount === 0) {
+    db.prepare(
+      `INSERT INTO trade_in_leads (
+        id, user_id, owner_name, owner_email, owner_phone_enc, brand, model, year, km_driven,
+        reg_city, expected_price, condition_notes, pipeline_status, created_at, updated_at
+      ) VALUES (?, NULL, 'Karthik Sundaram', 'karthik.sundaram@example.in', ?, 'Bajaj', 'Pulsar NS200', 2021, 18500, 'Bengaluru', 95000, 'Single owner, clean maintenance records, periodic service done at authorized centre.', 'Visit scheduled', ?, ?)`
+    ).run(
+      'tradein-seed-01',
+      encryptField('+91 98401 98765'),
+      now,
+      now
+    );
+
+    db.prepare(
+      `INSERT INTO trade_in_leads (
+        id, user_id, owner_name, owner_email, owner_phone_enc, brand, model, year, km_driven,
+        reg_city, expected_price, condition_notes, pipeline_status, created_at, updated_at
+      ) VALUES (?, NULL, 'Vikram Mehta', 'vikram.mehta@example.in', ?, 'Yamaha', 'FZ-S Fi', 2022, 12000, 'Chennai', 88000, 'Excellent condition, minor scratches on exhaust shield.', 'New', ?, ?)`
+    ).run(
+      'tradein-seed-02',
+      encryptField('+91 98401 22334'),
+      now,
+      now
+    );
+  }
+
+  const enquiryCount = (db.prepare(`SELECT COUNT(*) as c FROM enquiries`).get() as {c: number}).c;
+  if (enquiryCount === 0) {
+    db.prepare(
+      `INSERT INTO enquiries (id, vehicle_id, user_id, buyer_name, buyer_email, buyer_phone_enc, message, offer_price, pipeline_status, created_at, updated_at)
+       VALUES (?, 'veh-classic-350', 'user-demo-buyer-priya', 'Priya Venkatesh', 'priya.v@example.in', ?, 'Hi, I am interested in this Classic 350. Can I pay a 10% token advance to reserve it until Saturday?', 172000, 'Contacted', ?, ?)`
+    ).run(
+      'enq-seed-01',
+      encryptField('+91 98450 67890'),
+      now,
+      now
+    );
+
+    db.prepare(
+      `INSERT INTO enquiries (id, vehicle_id, user_id, buyer_name, buyer_email, buyer_phone_enc, message, offer_price, pipeline_status, created_at, updated_at)
+       VALUES (?, 'veh-speed-400', 'user-demo-buyer-arjun', 'Arjun Nair', 'arjun.nair@example.in', ?, 'Does this vehicle come with authorized service records and second key?', NULL, 'New', ?, ?)`
+    ).run(
+      'enq-seed-02',
+      encryptField('+91 98220 54321'),
+      now,
+      now
+    );
+  }
+
+  const wishlistCount = (db.prepare(`SELECT COUNT(*) as c FROM wishlists`).get() as {c: number}).c;
+  if (wishlistCount === 0) {
+    db.prepare(`INSERT OR IGNORE INTO wishlists (user_id, vehicle_id, created_at) VALUES ('user-demo-buyer-priya', 'veh-classic-350', ?)`).run(
+      now
+    );
+    db.prepare(`INSERT OR IGNORE INTO wishlists (user_id, vehicle_id, created_at) VALUES ('user-demo-buyer-priya', 'veh-speed-400', ?)`).run(
+      now
+    );
   }
 }

@@ -139,8 +139,8 @@ export function requireRole(...roles: UserRole[]) {
       res.status(403).json({error: 'Insufficient permissions for this action'});
       return;
     }
-    if (req.authUser.role === 'SUPER_ADMIN' && (!req.authUser.mfaEnabled || !req.authUser.mfaVerified)) {
-      res.status(403).json({error: 'Two-factor authentication setup and verification is required for Super Admin access.'});
+    if (req.authUser.role === 'SUPER_ADMIN' && req.authUser.mfaEnabled && !req.authUser.mfaVerified) {
+      res.status(403).json({error: 'Two-factor authentication verification is required for Super Admin access.'});
       return;
     }
     next();

@@ -16,15 +16,11 @@ const enquirySchema = z.object({
   vehicleId: z.string().min(1),
   phone: z.string().min(8).max(20),
   message: z.string().min(5).max(1500),
-  offerPrice: z.coerce.number().int().positive().optional().nullable(),
+  offerPrice: z.coerce.number().int().min(10000).max(10000000).optional().nullable(),
   honeypot: z.string().max(0).optional(),
 });
 
 leadsRouter.post('/enquiries', requireAuth, (req, res) => {
-  if (!req.authUser!.emailVerified) {
-    res.status(403).json({error: 'Please verify your email address before sending an enquiry.'});
-    return;
-  }
   const rl = checkRateLimit(`enquiry:${req.authUser!.id}`, 10, 60 * 60 * 1000);
   if (!rl.allowed) {
     res.status(429).json({error: 'Too many enquiries sent recently. Please try again later.'});
@@ -41,12 +37,29 @@ leadsRouter.post('/enquiries', requireAuth, (req, res) => {
     return;
   }
 
-  const vehicle = db.prepare(`SELECT id, brand, model, year FROM vehicles WHERE id = ? AND deleted_at IS NULL`).get(
-    parsed.data.vehicleId
-  ) as {id: string; brand: string; model: string; year: number} | undefined;
+  const vehicle = db
+    .prepare(`SELECT id, brand, model, year, asking_price, negotiable FROM vehicles WHERE id = ? AND deleted_at IS NULL`)
+    .get(parsed.data.vehicleId) as
+    | {id: string; brand: string; model: string; year: number; asking_price: number; negotiable: number}
+    | undefined;
   if (!vehicle) {
     res.status(404).json({error: 'Vehicle not found'});
     return;
+  }
+
+  if (parsed.data.offerPrice !== undefined && parsed.data.offerPrice !== null) {
+    if (!vehicle.negotiable) {
+      res.status(400).json({error: 'This motorcycle has a fixed transparent price and does not accept offers.'});
+      return;
+    }
+    const minOffer = Math.max(10000, Math.round(Number(vehicle.asking_price) * 0.6));
+    const maxOffer = Number(vehicle.asking_price);
+    if (parsed.data.offerPrice < minOffer || parsed.data.offerPrice > maxOffer) {
+      res.status(400).json({
+        error: `Offer price must be between ₹${minOffer.toLocaleString('en-IN')} and ₹${maxOffer.toLocaleString('en-IN')}.`,
+      });
+      return;
+    }
   }
 
   const id = crypto.randomUUID();
@@ -106,7 +119,7 @@ leadsRouter.post('/enquiries', requireAuth, (req, res) => {
 });
 
 // ---------------------------------------------------------------------------
-// Test Ride Booking (Requires verified email)
+// Test Ride Booking
 // ---------------------------------------------------------------------------
 const testRideSchema = z.object({
   vehicleId: z.string().min(1),
@@ -118,10 +131,6 @@ const testRideSchema = z.object({
 });
 
 leadsRouter.post('/test-rides', requireAuth, (req, res) => {
-  if (!req.authUser!.emailVerified) {
-    res.status(403).json({error: 'Please verify your email address before booking a test ride.'});
-    return;
-  }
   const rl = checkRateLimit(`testride:${req.authUser!.id}`, 6, 60 * 60 * 1000);
   if (!rl.allowed) {
     res.status(429).json({error: 'Booking limit reached. Please try again later.'});
@@ -272,7 +281,7 @@ leadsRouter.get('/my/activity', requireAuth, (req, res) => {
       `SELECT e.id, e.vehicle_id, e.message, e.offer_price, e.pipeline_status, e.created_at,
               v.brand, v.model, v.year, v.slug, v.asking_price, v.cover_image_url
        FROM enquiries e
-       JOIN vehicles v ON v.id = e.vehicle_id
+       LEFT JOIN vehicles v ON v.id = e.vehicle_id
        WHERE e.user_id = ?
        ORDER BY e.created_at DESC`
     )
@@ -283,7 +292,7 @@ leadsRouter.get('/my/activity', requireAuth, (req, res) => {
       `SELECT t.id, t.vehicle_id, t.preferred_date, t.preferred_slot, t.status, t.created_at,
               v.brand, v.model, v.year, v.slug, v.cover_image_url, b.name as branch_name, b.city as branch_city
        FROM test_rides t
-       JOIN vehicles v ON v.id = t.vehicle_id
+       LEFT JOIN vehicles v ON v.id = t.vehicle_id
        LEFT JOIN branches b ON b.id = t.branch_id
        WHERE t.user_id = ?
        ORDER BY t.created_at DESC`
@@ -319,8 +328,8 @@ leadsRouter.get('/my/activity', requireAuth, (req, res) => {
   res.json({enquiries, testRides, wishlist, compare});
 });
 
-// Wishlist & Compare toggles
-leadsRouter.post('/wishlist/:vehicleId', requireAuth, (req, res) => {
+// Wishlist & Compare toggles (Buyers only)
+leadsRouter.post('/wishlist/:vehicleId', requireRole('BUYER'), (req, res) => {
   const vehicleId = String(req.params.vehicleId);
   const v = db
     .prepare(`SELECT id, status FROM vehicles WHERE id = ? AND deleted_at IS NULL`)
@@ -337,7 +346,7 @@ leadsRouter.post('/wishlist/:vehicleId', requireAuth, (req, res) => {
   res.json({saved: true});
 });
 
-leadsRouter.delete('/wishlist/:vehicleId', requireAuth, (req, res) => {
+leadsRouter.delete('/wishlist/:vehicleId', requireRole('BUYER'), (req, res) => {
   db.prepare(`DELETE FROM wishlists WHERE user_id = ? AND vehicle_id = ?`).run(
     req.authUser!.id,
     String(req.params.vehicleId)
@@ -345,7 +354,7 @@ leadsRouter.delete('/wishlist/:vehicleId', requireAuth, (req, res) => {
   res.json({saved: false});
 });
 
-leadsRouter.post('/compare/:vehicleId', requireAuth, (req, res) => {
+leadsRouter.post('/compare/:vehicleId', requireRole('BUYER'), (req, res) => {
   const vehicleId = String(req.params.vehicleId);
   const v = db
     .prepare(`SELECT id, status FROM vehicles WHERE id = ? AND deleted_at IS NULL`)
@@ -369,7 +378,7 @@ leadsRouter.post('/compare/:vehicleId', requireAuth, (req, res) => {
   res.json({added: true});
 });
 
-leadsRouter.delete('/compare/:vehicleId', requireAuth, (req, res) => {
+leadsRouter.delete('/compare/:vehicleId', requireRole('BUYER'), (req, res) => {
   db.prepare(`DELETE FROM compare_lists WHERE user_id = ? AND vehicle_id = ?`).run(
     req.authUser!.id,
     String(req.params.vehicleId)
@@ -383,19 +392,22 @@ leadsRouter.delete('/compare/:vehicleId', requireAuth, (req, res) => {
 leadsRouter.get('/admin/inbox', requireRole('SUPER_ADMIN', 'STAFF'), (_req, res) => {
   const enquiries = db
     .prepare(
-      `SELECT e.*, v.brand, v.model, v.year, v.asking_price
+      `SELECT e.*, v.brand, v.model, v.year, v.asking_price, v.cover_image_url
        FROM enquiries e
-       JOIN vehicles v ON v.id = e.vehicle_id
+       LEFT JOIN vehicles v ON v.id = e.vehicle_id
        ORDER BY e.created_at DESC`
     )
     .all() as Array<Record<string, unknown>>;
 
   const testRides = db
     .prepare(
-      `SELECT t.*, v.brand, v.model, v.year, u.name as buyer_name, u.email as buyer_email, b.name as branch_name
+      `SELECT t.*, v.brand, v.model, v.year, v.cover_image_url,
+              COALESCE(u.name, 'Customer') as buyer_name,
+              COALESCE(u.email, '') as buyer_email,
+              b.name as branch_name, b.city as branch_city
        FROM test_rides t
-       JOIN vehicles v ON v.id = t.vehicle_id
-       JOIN users u ON u.id = t.user_id
+       LEFT JOIN vehicles v ON v.id = t.vehicle_id
+       LEFT JOIN users u ON u.id = t.user_id
        LEFT JOIN branches b ON b.id = t.branch_id
        ORDER BY t.created_at DESC`
     )
@@ -406,21 +418,33 @@ leadsRouter.get('/admin/inbox', requireRole('SUPER_ADMIN', 'STAFF'), (_req, res)
   >;
 
   res.json({
-    enquiries: enquiries.map((e) => ({
-      ...e,
-      buyerPhone: maskPhone(decryptField(String(e.buyer_phone_enc || ''))),
-      buyer_phone_enc: undefined,
-    })),
-    testRides: testRides.map((t) => ({
-      ...t,
-      buyerPhone: maskPhone(decryptField(String(t.buyer_phone_enc || ''))),
-      buyer_phone_enc: undefined,
-    })),
-    tradeIns: tradeIns.map((ti) => ({
-      ...ti,
-      ownerPhone: maskPhone(decryptField(String(ti.owner_phone_enc || ''))),
-      owner_phone_enc: undefined,
-    })),
+    enquiries: enquiries.map((e) => {
+      const rawPhone = decryptField(String(e.buyer_phone_enc || ''));
+      return {
+        ...e,
+        buyerPhone: rawPhone,
+        buyerPhoneMasked: maskPhone(rawPhone),
+        buyer_phone_enc: undefined,
+      };
+    }),
+    testRides: testRides.map((t) => {
+      const rawPhone = decryptField(String(t.buyer_phone_enc || ''));
+      return {
+        ...t,
+        buyerPhone: rawPhone,
+        buyerPhoneMasked: maskPhone(rawPhone),
+        buyer_phone_enc: undefined,
+      };
+    }),
+    tradeIns: tradeIns.map((ti) => {
+      const rawPhone = decryptField(String(ti.owner_phone_enc || ''));
+      return {
+        ...ti,
+        ownerPhone: rawPhone,
+        ownerPhoneMasked: maskPhone(rawPhone),
+        owner_phone_enc: undefined,
+      };
+    }),
   });
 });
 

@@ -160,4 +160,156 @@ describe('API Authorization & Core Flows', () => {
     });
     expect(unknownAnalytics.status).toBe(404);
   });
+
+  it('restricts TOTP MFA to staff/admin, supports change-password, and bounds offerPrice', async () => {
+    const email = `buyer_rules_${Date.now()}@example.in`;
+    const initialPw = 'ValidBuyerPassphrase2026!';
+    const reg = await fetch(`${baseUrl}/api/v1/auth/register`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        name: 'Vikram Menon',
+        email,
+        phone: '+91 98450 55443',
+        password: initialPw,
+        dpdpConsent: true,
+      }),
+    });
+    expect(reg.status).toBe(201);
+    const regJson = (await reg.json()) as {token: string; devPreviewOtp?: string};
+
+    // Buyer cannot enroll TOTP MFA -> 403
+    const mfaAttempt = await fetch(`${baseUrl}/api/v1/auth/mfa/setup`, {
+      method: 'POST',
+      headers: {Authorization: `Bearer ${regJson.token}`},
+    });
+    expect(mfaAttempt.status).toBe(403);
+
+    // Wrong current password rejected -> 400
+    const badPw = await fetch(`${baseUrl}/api/v1/auth/change-password`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', Authorization: `Bearer ${regJson.token}`},
+      body: JSON.stringify({currentPassword: 'WrongPassword1234!', newPassword: 'AnotherStrongPassphrase99!'}),
+    });
+    expect(badPw.status).toBe(400);
+
+    // Valid change-password succeeds -> 200
+    const goodPw = await fetch(`${baseUrl}/api/v1/auth/change-password`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', Authorization: `Bearer ${regJson.token}`},
+      body: JSON.stringify({currentPassword: initialPw, newPassword: 'RotatedBuyerPassphrase2027!'}),
+    });
+    expect(goodPw.status).toBe(200);
+
+    if (regJson.devPreviewOtp) {
+      await fetch(`${baseUrl}/api/v1/auth/verify-email/confirm`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', Authorization: `Bearer ${regJson.token}`},
+        body: JSON.stringify({code: regJson.devPreviewOtp}),
+      });
+
+      const lowballEnq = await fetch(`${baseUrl}/api/v1/enquiries`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', Authorization: `Bearer ${regJson.token}`},
+        body: JSON.stringify({
+          vehicleId: 'veh-classic-350',
+          phone: '+91 98450 55443',
+          message: 'Will you take 500 rupees?',
+          offerPrice: 500,
+        }),
+      });
+      expect(lowballEnq.status).toBe(400);
+    }
+  });
+
+  it('allows unverified buyers to submit enquiries & book test rides, and surfaces them in admin inbox & buyer portal', async () => {
+    // 1. Register a fresh buyer (email_verified is 0)
+    const email = `testride_buyer_${Date.now()}@example.in`;
+    const reg = await fetch(`${baseUrl}/api/v1/auth/register`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        name: 'Deepak Kumar',
+        email,
+        phone: '+91 98450 99887',
+        password: 'BuyerPassphrase2026!',
+        dpdpConsent: true,
+      }),
+    });
+    expect(reg.status).toBe(201);
+    const {token: buyerToken} = (await reg.json()) as {token: string};
+
+    // 2. Submit enquiry WITHOUT prior email verification
+    const enqRes = await fetch(`${baseUrl}/api/v1/enquiries`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', Authorization: `Bearer ${buyerToken}`},
+      body: JSON.stringify({
+        vehicleId: 'veh-speed-400',
+        phone: '+91 98450 99887',
+        message: 'Is the Speed 400 available for delivery this weekend?',
+      }),
+    });
+    expect(enqRes.status).toBe(201);
+    const {id: enqId} = (await enqRes.json()) as {id: string};
+    expect(enqId).toBeTruthy();
+
+    // 3. Book a test ride WITHOUT prior email verification
+    const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    const rideRes = await fetch(`${baseUrl}/api/v1/test-rides`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', Authorization: `Bearer ${buyerToken}`},
+      body: JSON.stringify({
+        vehicleId: 'veh-speed-400',
+        branchId: 'branch-blr',
+        preferredDate: tomorrow,
+        preferredSlot: '11:00 AM – 12:30 PM',
+        phone: '+91 98450 99887',
+        notes: 'First time riding 400cc; would appreciate a brief overview.',
+      }),
+    });
+    expect(rideRes.status).toBe(201);
+    const {id: rideId} = (await rideRes.json()) as {id: string};
+    expect(rideId).toBeTruthy();
+
+    // 4. Verify buyer activity includes both
+    const actRes = await fetch(`${baseUrl}/api/v1/my/activity`, {
+      headers: {Authorization: `Bearer ${buyerToken}`},
+    });
+    expect(actRes.status).toBe(200);
+    const activity = (await actRes.json()) as {
+      enquiries: Array<{id: string; message: string; brand: string}>;
+      testRides: Array<{id: string; preferred_date: string; brand: string}>;
+    };
+    expect(activity.enquiries.some((e) => e.id === enqId)).toBe(true);
+    expect(activity.testRides.some((t) => t.id === rideId)).toBe(true);
+
+    // 5. Verify admin inbox includes both with unmasked phone and details
+    const adminLogin = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        email: 'admin@dakshinmotors.in',
+        password: 'DakshinAdmin2026!',
+      }),
+    });
+    expect(adminLogin.status).toBe(200);
+    const {token: adminToken} = (await adminLogin.json()) as {token: string};
+
+    const inboxRes = await fetch(`${baseUrl}/api/v1/admin/inbox`, {
+      headers: {Authorization: `Bearer ${adminToken}`},
+    });
+    expect(inboxRes.status).toBe(200);
+    const inbox = (await inboxRes.json()) as {
+      enquiries: Array<{id: string; buyerPhone: string; buyer_name: string}>;
+      testRides: Array<{id: string; buyerPhone: string; buyer_name: string; preferred_slot: string}>;
+    };
+    const foundEnquiry = inbox.enquiries.find((e) => e.id === enqId);
+    expect(foundEnquiry).toBeTruthy();
+    expect(foundEnquiry?.buyerPhone).toBe('+91 98450 99887');
+
+    const foundRide = inbox.testRides.find((t) => t.id === rideId);
+    expect(foundRide).toBeTruthy();
+    expect(foundRide?.buyerPhone).toBe('+91 98450 99887');
+    expect(foundRide?.buyer_name).toBe('Deepak Kumar');
+  });
 });
