@@ -20,5 +20,5 @@ services:
         sync: false
       - key: EMAIL_FROM
         value: noreply@dakshinmotors.in
-      - key: ADMIN_PASSCODE
+      - key: ADMIN_SETUP_TOKEN
         sync: false

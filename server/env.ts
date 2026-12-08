@@ -8,7 +8,7 @@ const envSchema = z.object({
   APP_URL: z.string().optional().default('http://localhost:3000'),
   SESSION_SECRET: z.string().optional(),
   FIELD_ENCRYPTION_KEY: z.string().optional(),
-  ADMIN_PASSCODE: z.string().optional(),
+  ADMIN_SETUP_TOKEN: z.string().optional(),
   RESEND_API_KEY: z.string().optional(),
   EMAIL_FROM: z.string().default('noreply@dakshinmotors.in'),
   TURNSTILE_SITE_KEY: z.string().optional(),
@@ -35,5 +35,5 @@ export const env = {
     raw.FIELD_ENCRYPTION_KEY && /^[0-9a-fA-F]{64}$/.test(raw.FIELD_ENCRYPTION_KEY)
       ? Buffer.from(raw.FIELD_ENCRYPTION_KEY, 'hex')
       : crypto.createHash('sha256').update(raw.FIELD_ENCRYPTION_KEY || ephemeralFieldKey).digest(),
-  ADMIN_PASSCODE: raw.ADMIN_PASSCODE?.trim() || '',
+  ADMIN_SETUP_TOKEN: raw.ADMIN_SETUP_TOKEN?.trim() || '',
 };

@@ -92,13 +92,13 @@ authRouter.get('/status', (req, res) => {
   const adminCount = (
     db.prepare(`SELECT COUNT(*) as c FROM users WHERE role = 'SUPER_ADMIN' AND deleted_at IS NULL`).get() as {c: number}
   ).c;
-  const needsAdminBootstrap = adminCount === 0 && !env.ADMIN_PASSCODE;
+  const needsAdminBootstrap = adminCount === 0;
 
   if (!req.authUser) {
     res.json({
       authenticated: false,
       needsAdminBootstrap,
-      hasEnvPasscode: Boolean(env.ADMIN_PASSCODE),
+      requiresSetupToken: Boolean(env.ADMIN_SETUP_TOKEN),
       user: null,
     });
     return;
@@ -112,7 +112,7 @@ authRouter.get('/status', (req, res) => {
   res.json({
     authenticated: true,
     needsAdminBootstrap,
-    hasEnvPasscode: Boolean(env.ADMIN_PASSCODE),
+    requiresSetupToken: Boolean(env.ADMIN_SETUP_TOKEN),
     user: {
       id: req.authUser.id,
       email: req.authUser.email,
@@ -136,6 +136,7 @@ const bootstrapSchema = z.object({
   email: z.string().email(),
   password: z.string().min(12, 'Password must be at least 12 characters').max(128),
   phone: z.string().min(8).max(20).optional().default('+91 98450 24680'),
+  setupToken: z.string().optional().default(''),
 });
 
 authRouter.post('/bootstrap-admin', async (req, res) => {
@@ -149,7 +150,7 @@ authRouter.post('/bootstrap-admin', async (req, res) => {
   const adminCount = (
     db.prepare(`SELECT COUNT(*) as c FROM users WHERE role = 'SUPER_ADMIN' AND deleted_at IS NULL`).get() as {c: number}
   ).c;
-  if (adminCount > 0 || env.ADMIN_PASSCODE) {
+  if (adminCount > 0) {
     res.status(403).json({error: 'Admin account has already been configured.'});
     return;
   }
@@ -157,6 +158,12 @@ authRouter.post('/bootstrap-admin', async (req, res) => {
   const parsed = bootstrapSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({error: parsed.error.issues[0]?.message || 'Invalid input'});
+    return;
+  }
+
+  if (env.ADMIN_SETUP_TOKEN && !constantTimeCompare(parsed.data.setupToken, env.ADMIN_SETUP_TOKEN)) {
+    writeAuditLog({action: 'ADMIN_BOOTSTRAP_DENIED', entityType: 'Auth', ipAddress: ip});
+    res.status(403).json({error: 'Valid Admin Setup Token is required to claim the initial Super Admin account.'});
     return;
   }
 
@@ -171,7 +178,7 @@ authRouter.post('/bootstrap-admin', async (req, res) => {
   const now = new Date().toISOString();
   const passwordHash = await hashPassword(parsed.data.password);
 
-  // Also prepare mandatory TOTP MFA secret so admin can scan/verify immediately
+  // Prepare mandatory TOTP MFA secret; session stays mfaVerified=false until /mfa/verify succeeds
   const totpSecret = generateTotpSecret();
   const backupCodes = generateBackupCodes(8);
 
@@ -194,7 +201,7 @@ authRouter.post('/bootstrap-admin', async (req, res) => {
     );
   }
 
-  const session = createSessionForUser(req, res, {id: userId, role: 'SUPER_ADMIN'}, true);
+  const session = createSessionForUser(req, res, {id: userId, role: 'SUPER_ADMIN'}, false);
   const qrDataUrl = await generateTotpQrDataUrl(email, totpSecret);
 
   writeAuditLog({
@@ -211,54 +218,6 @@ authRouter.post('/bootstrap-admin', async (req, res) => {
     token: session.rawToken,
     user: {id: userId, email, name: parsed.data.name, role: 'SUPER_ADMIN', emailVerified: true, mfaEnabled: false},
     mfaEnrollment: {secret: totpSecret, qrDataUrl, backupCodes},
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Passcode Login (when ADMIN_PASSCODE env var is configured)
-// ---------------------------------------------------------------------------
-authRouter.post('/admin-passcode-login', async (req, res) => {
-  const ip = getClientIp(req);
-  const rl = checkRateLimit(`passcode:${ip}`, 8, 15 * 60 * 1000);
-  if (!rl.allowed) {
-    res.status(429).json({error: 'Too many login attempts. Please wait before retrying.'});
-    return;
-  }
-  const passcode = String(req.body?.passcode || '');
-  if (!env.ADMIN_PASSCODE || !constantTimeCompare(passcode, env.ADMIN_PASSCODE)) {
-    writeAuditLog({action: 'ADMIN_PASSCODE_FAILED', entityType: 'Auth', ipAddress: ip});
-    res.status(401).json({error: 'Invalid credentials'});
-    return;
-  }
-
-  let admin = db
-    .prepare(`SELECT id, email, name, role FROM users WHERE role = 'SUPER_ADMIN' AND deleted_at IS NULL LIMIT 1`)
-    .get() as {id: string; email: string; name: string; role: 'SUPER_ADMIN'} | undefined;
-
-  if (!admin) {
-    const id = crypto.randomUUID();
-    const now = new Date().toISOString();
-    const ph = await hashPassword(generateOpaqueToken(24));
-    db.prepare(
-      `INSERT INTO users (id, email, name, phone_enc, role, password_hash, email_verified, phone_verified, mfa_enabled, created_at, updated_at)
-       VALUES (?, 'admin@dakshinmotors.in', 'Principal Broker', ?, 'SUPER_ADMIN', ?, 1, 1, 0, ?, ?)`
-    ).run(id, encryptField('+91 98450 24680'), ph, now, now);
-    admin = {id, email: 'admin@dakshinmotors.in', name: 'Principal Broker', role: 'SUPER_ADMIN'};
-  }
-
-  const session = createSessionForUser(req, res, admin, true);
-  writeAuditLog({
-    actorId: admin.id,
-    actorEmail: admin.email,
-    actorRole: admin.role,
-    action: 'LOGIN_SUCCESS',
-    entityType: 'Auth',
-    ipAddress: ip,
-  });
-
-  res.json({
-    token: session.rawToken,
-    user: {...admin, emailVerified: true, mfaEnabled: false},
   });
 });
 
@@ -350,18 +309,18 @@ authRouter.post('/register', async (req, res) => {
     ipAddress: ip,
   });
 
-  // In production Resend delivers the OTP; in preview without mailer, return devPreviewOtp so the user can test E2E verification immediately
+  // In production Resend delivers the OTP; devPreviewOtp is NEVER exposed in production
   const dealerRow = db.prepare(`SELECT value_json FROM settings WHERE key = 'dealer_profile'`).get() as
     | {value_json: string}
     | undefined;
   const businessName = dealerRow ? JSON.parse(dealerRow.value_json).businessName || 'Dakshin Motors' : 'Dakshin Motors';
   const mailResult = await sendVerificationOtpEmail(email, parsed.data.name, otp, businessName);
-  const hasMailer = Boolean(env.RESEND_API_KEY || process.env.SMTP_HOST);
+  const canPreviewOtp = env.NODE_ENV !== 'production' && !env.RESEND_API_KEY && !process.env.SMTP_HOST && !mailResult.sent;
   res.status(201).json({
     token: session.rawToken,
     user: {id: userId, email, name: parsed.data.name, role: 'BUYER', emailVerified: false, mfaEnabled: false},
     verificationRequired: true,
-    ...(!hasMailer && !mailResult.sent ? {devPreviewOtp: otp} : {}),
+    ...(canPreviewOtp ? {devPreviewOtp: otp} : {}),
   });
 });
 
@@ -518,10 +477,10 @@ authRouter.post('/verify-email/send', requireAuth, async (req, res) => {
     | undefined;
   const businessName = dealerRow ? JSON.parse(dealerRow.value_json).businessName || 'Dakshin Motors' : 'Dakshin Motors';
   const mailResult = await sendVerificationOtpEmail(req.authUser!.email, req.authUser!.name, otp, businessName);
-  const hasMailer = Boolean(env.RESEND_API_KEY || process.env.SMTP_HOST);
+  const canPreviewOtp = env.NODE_ENV !== 'production' && !env.RESEND_API_KEY && !process.env.SMTP_HOST && !mailResult.sent;
   res.json({
     sent: true,
-    ...(!hasMailer && !mailResult.sent ? {devPreviewOtp: otp} : {}),
+    ...(canPreviewOtp ? {devPreviewOtp: otp} : {}),
   });
 });
 
@@ -593,7 +552,7 @@ authRouter.post('/password-reset/request', async (req, res) => {
     const businessName = dealerRow ? JSON.parse(dealerRow.value_json).businessName || 'Dakshin Motors' : 'Dakshin Motors';
     await sendPasswordResetEmail(user.email, rawToken, businessName);
 
-    if (!env.RESEND_API_KEY && !process.env.SMTP_HOST) {
+    if (env.NODE_ENV !== 'production' && !env.RESEND_API_KEY && !process.env.SMTP_HOST) {
       devPreviewToken = rawToken;
     }
     writeAuditLog({
@@ -608,12 +567,18 @@ authRouter.post('/password-reset/request', async (req, res) => {
   // Always respond identically to avoid user enumeration
   res.json({
     ok: true,
-    message: 'If an account matches that email, a reset token has been generated.',
+    message: 'If an account matches that email, a reset link or token has been sent.',
     ...(devPreviewToken ? {devPreviewToken} : {}),
   });
 });
 
 authRouter.post('/password-reset/confirm', async (req, res) => {
+  const ip = getClientIp(req);
+  const rl = checkRateLimit(`pwconfirm:${ip}`, 10, 15 * 60 * 1000);
+  if (!rl.allowed) {
+    res.status(429).json({error: 'Too many attempts. Try again later.'});
+    return;
+  }
   const token = String(req.body?.token || '').trim();
   const newPassword = String(req.body?.newPassword || '');
   if (!token || newPassword.length < 12) {

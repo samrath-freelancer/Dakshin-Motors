@@ -22,7 +22,7 @@ Open `http://localhost:3000`. On first launch, click **Claim Admin** in the head
 | `APP_DOMAIN` | Docker | Your domain (e.g. `yourdomain.com`) | Used by `Caddyfile` for automatic HTTPS |
 | `RESEND_API_KEY` | Optional | [Resend.com](https://resend.com) → API Keys (Free: 3,000 emails/mo) | Live email verification OTPs, password resets & lead alerts |
 | `EMAIL_FROM` | Optional | Verified sender domain in Resend (e.g. `noreply@yourdomain.com`) | Sender address for transactional emails |
-| `ADMIN_PASSCODE` | Optional | Choose a strong passcode | Emergency/env-configured admin login passcode |
+| `ADMIN_SETUP_TOKEN` | Optional | Choose a one-time setup secret | Locks first-run **Claim Admin** on public deploys (disabled once claimed) |
 | `RAZORPAY_KEY_ID` / `SECRET` | Optional | [Razorpay Dashboard](https://dashboard.razorpay.com) | Feature-flagged refundable booking token |
 
 ## Recommended Production Deployment (Free Hosting + Custom `.com`)

@@ -24,11 +24,8 @@ declare global {
 }
 
 export function getClientIp(req: Request): string {
-  const fwd = req.headers['x-forwarded-for'];
-  if (typeof fwd === 'string' && fwd.length > 0) {
-    return fwd.split(',')[0].trim();
-  }
-  return req.socket.remoteAddress || '127.0.0.1';
+  // Rely on Express's trust-proxy-verified req.ip so attackers cannot spoof X-Forwarded-For to bypass rate limits
+  return req.ip || req.socket.remoteAddress || '127.0.0.1';
 }
 
 export function parseCookies(req: Request): Record<string, string> {
@@ -140,6 +137,10 @@ export function requireRole(...roles: UserRole[]) {
     }
     if (!roles.includes(req.authUser.role)) {
       res.status(403).json({error: 'Insufficient permissions for this action'});
+      return;
+    }
+    if (req.authUser.role === 'SUPER_ADMIN' && (!req.authUser.mfaEnabled || !req.authUser.mfaVerified)) {
+      res.status(403).json({error: 'Two-factor authentication setup and verification is required for Super Admin access.'});
       return;
     }
     next();

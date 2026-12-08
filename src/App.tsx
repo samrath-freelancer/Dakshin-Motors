@@ -54,7 +54,7 @@ export default function App() {
   // Auth & Bootstrap
   const [user, setUser] = useState<AuthUser | null>(null);
   const [needsAdminBootstrap, setNeedsAdminBootstrap] = useState(false);
-  const [hasEnvPasscode, setHasEnvPasscode] = useState(false);
+  const [requiresSetupToken, setRequiresSetupToken] = useState(false);
   const [dealer, setDealer] = useState<DealerProfile>(DEFAULT_DEALER);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [musicTracks, setMusicTracks] = useState<MusicTrack[]>([]);
@@ -115,11 +115,11 @@ export default function App() {
       const auth = await apiFetch<{
         authenticated: boolean;
         needsAdminBootstrap: boolean;
-        hasEnvPasscode: boolean;
+        requiresSetupToken: boolean;
         user: AuthUser | null;
       }>('/api/v1/auth/status');
       setNeedsAdminBootstrap(auth.needsAdminBootstrap);
-      setHasEnvPasscode(auth.hasEnvPasscode);
+      setRequiresSetupToken(auth.requiresSetupToken);
       setUser(auth.user);
       if (auth.user) {
         const act = await apiFetch<{wishlist: Vehicle[]; compare: Vehicle[]}>('/api/v1/my/activity');
@@ -695,7 +695,7 @@ export default function App() {
           (!user ? (
             <AuthView
               needsAdminBootstrap={needsAdminBootstrap}
-              hasEnvPasscode={hasEnvPasscode}
+              requiresSetupToken={requiresSetupToken}
               onSuccess={() => {
                 void refreshAuthAndActivity();
                 notify('Signed in successfully!', 'ok');
@@ -720,7 +720,7 @@ export default function App() {
           (!isStaffOrAdmin ? (
             <AuthView
               needsAdminBootstrap={needsAdminBootstrap}
-              hasEnvPasscode={hasEnvPasscode}
+              requiresSetupToken={requiresSetupToken}
               onSuccess={(loggedUser) => {
                 void refreshAuthAndActivity();
                 if (['SUPER_ADMIN', 'STAFF'].includes(loggedUser.role)) {

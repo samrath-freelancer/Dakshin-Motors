@@ -99,4 +99,18 @@ describe('API Authorization & Core Flows', () => {
       expect(enqRes.status).toBe(201);
     }
   });
+
+  it('has no passcode login backdoor and never leaks requiresSetupToken secrets', async () => {
+    const passcodeRes = await fetch(`${baseUrl}/api/v1/auth/admin-passcode-login`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({passcode: 'anything'}),
+    });
+    expect(passcodeRes.status).toBe(404);
+
+    const statusRes = await fetch(`${baseUrl}/api/v1/auth/status`);
+    expect(statusRes.status).toBe(200);
+    const body = (await statusRes.json()) as Record<string, unknown>;
+    expect('hasEnvPasscode' in body).toBe(false);
+  });
 });

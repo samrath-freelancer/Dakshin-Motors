@@ -1,17 +1,17 @@
-import {KeyRound, ShieldAlert, ShieldCheck} from 'lucide-react';
+import {ShieldAlert, ShieldCheck} from 'lucide-react';
 import React, {useState} from 'react';
 import {apiFetch, setAuthToken} from '../lib/api.ts';
 import type {AuthUser} from '../types.ts';
 
 interface Props {
   needsAdminBootstrap: boolean;
-  hasEnvPasscode: boolean;
+  requiresSetupToken: boolean;
   onSuccess: (user: AuthUser) => void;
   onNotify: (msg: string, tone?: 'ok' | 'err') => void;
 }
 
-export const AuthView: React.FC<Props> = ({needsAdminBootstrap, hasEnvPasscode, onSuccess, onNotify}) => {
-  const [mode, setMode] = useState<'login' | 'register' | 'reset' | 'bootstrap' | 'passcode'>(
+export const AuthView: React.FC<Props> = ({needsAdminBootstrap, requiresSetupToken, onSuccess, onNotify}) => {
+  const [mode, setMode] = useState<'login' | 'register' | 'reset' | 'bootstrap'>(
     needsAdminBootstrap ? 'bootstrap' : 'login'
   );
 
@@ -20,7 +20,7 @@ export const AuthView: React.FC<Props> = ({needsAdminBootstrap, hasEnvPasscode, 
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
-  const [passcode, setPasscode] = useState('');
+  const [setupToken, setSetupToken] = useState('');
   const [totpCode, setTotpCode] = useState('');
   const [mfaPrompted, setMfaPrompted] = useState(false);
   const [dpdpConsent, setDpdpConsent] = useState(false);
@@ -49,7 +49,7 @@ export const AuthView: React.FC<Props> = ({needsAdminBootstrap, hasEnvPasscode, 
         mfaEnrollment: {secret: string; qrDataUrl: string; backupCodes: string[]};
       }>('/api/v1/auth/bootstrap-admin', {
         method: 'POST',
-        body: JSON.stringify({name, email, password, phone}),
+        body: JSON.stringify({name, email, password, phone, ...(requiresSetupToken ? {setupToken} : {})}),
       });
       setAuthToken(res.token);
       setPendingUser(res.user);
@@ -150,23 +150,6 @@ export const AuthView: React.FC<Props> = ({needsAdminBootstrap, hasEnvPasscode, 
     }
   };
 
-  const handlePasscodeLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    try {
-      const res = await apiFetch<{token: string; user: AuthUser}>('/api/v1/auth/admin-passcode-login', {
-        method: 'POST',
-        body: JSON.stringify({passcode}),
-      });
-      setAuthToken(res.token);
-      onSuccess(res.user);
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Invalid passcode', 'err');
-    } finally {
-      setBusy(false);
-    }
-  };
-
   if (mfaEnroll && pendingUser) {
     return (
       <div className="max-w-md mx-auto my-10 rounded-xl bg-white dark:bg-[#13161B] border border-neutral-200 dark:border-neutral-800 p-6 space-y-5">
@@ -193,22 +176,13 @@ export const AuthView: React.FC<Props> = ({needsAdminBootstrap, hasEnvPasscode, 
             onChange={(e) => setEnrollOtp(e.target.value)}
             className="w-full px-3 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm font-mono-tabular"
           />
-          <div className="flex gap-2">
-            <button
-              type="submit"
-              disabled={busy}
-              className="flex-1 py-2.5 rounded-lg bg-[#C84B16] text-white text-sm font-semibold"
-            >
-              Verify &amp; Enter Console
-            </button>
-            <button
-              type="button"
-              onClick={() => onSuccess(pendingUser)}
-              className="px-4 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 text-xs font-medium"
-            >
-              Skip for now
-            </button>
-          </div>
+          <button
+            type="submit"
+            disabled={busy}
+            className="w-full py-2.5 rounded-lg bg-[#C84B16] text-white text-sm font-semibold"
+          >
+            {busy ? 'Verifying...' : 'Verify 2FA & Enter Console'}
+          </button>
         </form>
       </div>
     );
@@ -270,15 +244,6 @@ export const AuthView: React.FC<Props> = ({needsAdminBootstrap, hasEnvPasscode, 
             Claim Admin
           </button>
         )}
-        {hasEnvPasscode && (
-          <button
-            type="button"
-            onClick={() => setMode('passcode')}
-            className={`flex-1 py-1.5 px-2.5 rounded-md font-medium whitespace-nowrap ${mode === 'passcode' ? 'bg-white dark:bg-neutral-900 shadow-sm' : ''}`}
-          >
-            Passcode
-          </button>
-        )}
       </div>
 
       {mode === 'bootstrap' && needsAdminBootstrap && (
@@ -321,28 +286,18 @@ export const AuthView: React.FC<Props> = ({needsAdminBootstrap, hasEnvPasscode, 
             onChange={(e) => setPassword(e.target.value)}
             className="w-full px-3 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm"
           />
+          {requiresSetupToken && (
+            <input
+              type="password"
+              required
+              placeholder="Admin Setup Token (from environment)"
+              value={setupToken}
+              onChange={(e) => setSetupToken(e.target.value)}
+              className="w-full px-3 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm"
+            />
+          )}
           <button type="submit" disabled={busy} className="w-full py-2.5 rounded-lg bg-[#C84B16] text-white text-sm font-semibold">
             {busy ? 'Creating Admin...' : 'Claim Super Admin Account'}
-          </button>
-        </form>
-      )}
-
-      {mode === 'passcode' && hasEnvPasscode && (
-        <form onSubmit={handlePasscodeLogin} className="space-y-3.5">
-          <div className="flex items-center gap-2 text-sm font-medium">
-            <KeyRound className="w-4 h-4 text-[#C84B16]" />
-            <span>Admin Passcode Access</span>
-          </div>
-          <input
-            type="password"
-            required
-            placeholder="Configured ADMIN_PASSCODE"
-            value={passcode}
-            onChange={(e) => setPasscode(e.target.value)}
-            className="w-full px-3 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm"
-          />
-          <button type="submit" disabled={busy} className="w-full py-2.5 rounded-lg bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 text-sm font-semibold">
-            Sign In
           </button>
         </form>
       )}
