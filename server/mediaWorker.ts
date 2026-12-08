@@ -495,24 +495,45 @@ export class FFmpegVideoProvider implements VideoProvider {
 
       input.onProgress(35);
 
-      // Generate warm royalty-free ambient chime WAV audio (24 seconds) using FFmpeg
+      // Generate warm royalty-free ambient chime AAC audio (24 seconds) using FFmpeg
       const audioPath = path.join(tmpDir, 'ambient.aac');
-      await execFileAsync(
-        'ffmpeg',
-        [
-          '-y',
-          '-f',
-          'lavfi',
-          '-i',
-          'aevalsrc=0.06*sin(2*PI*220*t)*exp(-0.12*mod(t,4))+0.04*sin(2*PI*330*t)*exp(-0.18*mod(t,4)):s=44100:d=24',
-          '-c:a',
-          'aac',
-          '-b:a',
-          '96k',
-          audioPath,
-        ],
-        {timeout: 30000}
-      );
+      try {
+        await execFileAsync(
+          'ffmpeg',
+          [
+            '-y',
+            '-f',
+            'lavfi',
+            '-i',
+            "aevalsrc='0.06*sin(2*PI*220*t)*exp(-0.12*(t-4*floor(t/4)))+0.04*sin(2*PI*330*t)*exp(-0.18*(t-4*floor(t/4)))':s=44100:d=24",
+            '-c:a',
+            'aac',
+            '-b:a',
+            '96k',
+            audioPath,
+          ],
+          {timeout: 30000}
+        );
+      } catch {
+        await execFileAsync(
+          'ffmpeg',
+          [
+            '-y',
+            '-f',
+            'lavfi',
+            '-i',
+            'anullsrc=r=44100:cl=stereo',
+            '-t',
+            '24',
+            '-c:a',
+            'aac',
+            '-b:a',
+            '64k',
+            audioPath,
+          ],
+          {timeout: 20000}
+        );
+      }
 
       input.onProgress(52);
 
