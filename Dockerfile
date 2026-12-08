@@ -2,12 +2,12 @@ FROM node:22-alpine AS base
 RUN apk add --no-cache ffmpeg vips-dev python3 make g++
 WORKDIR /app
 COPY package*.json ./
-RUN npm ci
+RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi
 COPY . .
 RUN npm run build
 
 FROM node:22-alpine AS runner
-RUN apk add --no-cache ffmpeg
+RUN apk add --no-cache ffmpeg vips
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=base /app/package*.json ./
