@@ -1,0 +1,6 @@
+{
+  "name": "Dakshin Motors — Pre-Owned Motorcycles & Scooters",
+  "description": "Trusted pre-owned motorcycle and scooter dealership in India with automated studio promo videos, interactive 360° walk-around views, EMI calculator, and verified vehicle inspection records.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

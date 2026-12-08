@@ -1,0 +1,15 @@
+# Replace example.com with your .com domain before running `docker compose up -d`
+# Caddy automatically provisions and renews Let's Encrypt TLS certificates.
+{$APP_DOMAIN:localhost} {
+	encode gzip zstd
+
+	reverse_proxy app:3000 {
+		header_up X-Real-IP {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+	}
+
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+	}
+}

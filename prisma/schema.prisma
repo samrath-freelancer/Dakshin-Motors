@@ -1,0 +1,349 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  STAFF
+  BUYER
+}
+
+enum VehicleStatus {
+  Draft
+  Processing
+  Live
+  Reserved
+  Sold
+  Archived
+}
+
+enum LeadPipelineStatus {
+  New
+  Contacted
+  VisitScheduled
+  Negotiating
+  Won
+  Lost
+}
+
+model User {
+  id            String    @id @default(uuid())
+  email         String    @unique
+  name          String
+  phoneEnc      String    @default("")
+  role          UserRole  @default(BUYER)
+  passwordHash  String
+  emailVerified Boolean   @default(false)
+  phoneVerified Boolean   @default(false)
+  mfaEnabled    Boolean   @default(false)
+  deletedAt     DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  sessions      Session[]
+  mfaSecret     MfaSecret?
+  backupCodes   BackupCode[]
+  enquiries     Enquiry[]
+  testRides     TestRide[]
+  wishlists     Wishlist[]
+  compareLists  CompareList[]
+  consents      ConsentRecord[]
+  dataRequests  DataRequest[]
+}
+
+model Session {
+  id           String    @id @default(uuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash    String    @unique
+  userAgent    String    @default("")
+  ipAddress    String    @default("")
+  mfaVerified  Boolean   @default(false)
+  lastActiveAt DateTime  @default(now())
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  createdAt    DateTime  @default(now())
+}
+
+model VerificationToken {
+  id        String    @id @default(uuid())
+  userId    String
+  type      String
+  tokenHash String
+  target    String    @default("")
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+}
+
+model MfaSecret {
+  userId    String   @id
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  secretEnc String
+  verified  Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+model BackupCode {
+  id       String    @id @default(uuid())
+  userId   String
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHash String
+  usedAt   DateTime?
+}
+
+model Branch {
+  id       String    @id @default(uuid())
+  name     String
+  city     String
+  state    String
+  address  String
+  phone    String
+  lat      Float
+  lng      Float
+  isActive Boolean   @default(true)
+  vehicles Vehicle[]
+}
+
+model Vehicle {
+  id                    String        @id @default(uuid())
+  slug                  String        @unique
+  brand                 String
+  model                 String
+  variant               String
+  year                  Int
+  regYear               Int
+  kmDriven              Int
+  fuel                  String
+  engineCc              Int
+  color                 String
+  ownerCount            Int           @default(1)
+  regState              String
+  rtoCode               String
+  insuranceType         String
+  insuranceValidUntil   String        @default("")
+  rcAvailable           Boolean       @default(true)
+  serviceHistory        String        @default("")
+  accidentFree          Boolean       @default(true)
+  conditionGrade        String        @default("A")
+  askingPrice           Int
+  negotiable            Boolean       @default(true)
+  branchId              String?
+  branch                Branch?       @relation(fields: [branchId], references: [id])
+  locationCity          String
+  status                VehicleStatus @default(Draft)
+  description           String
+  highlightsJson        Json          @default("[]")
+  inspectionJson        Json          @default("{}")
+  coverImageUrl         String        @default("")
+  plateBlurEnabled      Boolean       @default(true)
+  viewsCount            Int           @default(0)
+  videoPlaysCount       Int           @default(0)
+  spinInteractionsCount Int           @default(0)
+  soldAt                DateTime?
+  deletedAt             DateTime?
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+
+  images      VehicleImage[]
+  spin360     Spin360?
+  videoJobs   VideoJob[]
+  videoAssets VideoAsset[]
+  enquiries   Enquiry[]
+  testRides   TestRide[]
+
+  @@index([brand])
+  @@index([model])
+  @@index([askingPrice])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model VehicleImage {
+  id           String   @id @default(uuid())
+  vehicleId    String
+  vehicle      Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  originalPath String
+  thumbUrl     String
+  mediumUrl    String
+  largeUrl     String
+  category     String
+  angleDeg     Int?
+  sortOrder    Int      @default(0)
+  isCover      Boolean  @default(false)
+  plateBlurred Boolean  @default(false)
+  createdAt    DateTime @default(now())
+}
+
+model Spin360 {
+  vehicleId     String   @id
+  vehicle       Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  mode          String
+  frameUrlsJson Json     @default("[]")
+  thumbUrlsJson Json     @default("[]")
+  hotspotsJson  Json     @default("[]")
+  coverageScore Int      @default(0)
+  gapsWarning   String   @default("")
+  updatedAt     DateTime @updatedAt
+}
+
+model MusicTrack {
+  id          String   @id @default(uuid())
+  title       String
+  mood        String
+  durationSec Int      @default(30)
+  filePath    String   @default("")
+  isSilent    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+}
+
+model VideoJob {
+  id               String   @id @default(uuid())
+  vehicleId        String
+  vehicle          Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  templateStyle    String
+  musicTrackId     String?
+  voiceoverEnabled Boolean  @default(false)
+  status           String
+  progress         Int      @default(0)
+  errorMessage     String   @default("")
+  attempts         Int      @default(0)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+}
+
+model VideoAsset {
+  id               String   @id @default(uuid())
+  vehicleId        String
+  vehicle          Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  jobId            String
+  templateStyle    String
+  verticalMp4Url   String
+  horizontalMp4Url String
+  posterUrl        String
+  hlsManifestUrl   String   @default("")
+  transcript       String   @default("")
+  durationSec      Int      @default(24)
+  createdAt        DateTime @default(now())
+}
+
+model Enquiry {
+  id             String             @id @default(uuid())
+  vehicleId      String
+  vehicle        Vehicle            @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  userId         String?
+  user           User?              @relation(fields: [userId], references: [id])
+  buyerName      String
+  buyerEmail     String
+  buyerPhoneEnc  String
+  message        String
+  offerPrice     Int?
+  pipelineStatus LeadPipelineStatus @default(New)
+  notes          String             @default("")
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+}
+
+model TestRide {
+  id            String   @id @default(uuid())
+  vehicleId     String
+  vehicle       Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  branchId      String?
+  preferredDate String
+  preferredSlot String
+  buyerPhoneEnc String
+  status        String   @default("Requested")
+  notes         String   @default("")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model TradeInLead {
+  id             String             @id @default(uuid())
+  ownerName      String
+  ownerEmail     String
+  ownerPhoneEnc  String
+  brand          String
+  model          String
+  year           Int
+  kmDriven       Int
+  regCity        String
+  expectedPrice  Int
+  conditionNotes String             @default("")
+  pipelineStatus LeadPipelineStatus @default(New)
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+}
+
+model Wishlist {
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vehicleId String
+  createdAt DateTime @default(now())
+
+  @@id([userId, vehicleId])
+}
+
+model CompareList {
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vehicleId String
+  createdAt DateTime @default(now())
+
+  @@id([userId, vehicleId])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String?
+  actorEmail String   @default("")
+  actorRole  String   @default("")
+  action     String
+  entityType String
+  entityId   String   @default("")
+  details    Json     @default("{}")
+  ipAddress  String   @default("")
+  createdAt  DateTime @default(now())
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String?
+  audience  String
+  title     String
+  body      String
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+model Setting {
+  key       String   @id
+  valueJson Json
+  updatedAt DateTime @updatedAt
+}
+
+model ConsentRecord {
+  id        String   @id @default(uuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id])
+  purpose   String
+  granted   Boolean
+  ipAddress String   @default("")
+  createdAt DateTime @default(now())
+}
+
+model DataRequest {
+  id          String   @id @default(uuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  requestType String
+  status      String
+  createdAt   DateTime @default(now())
+}
