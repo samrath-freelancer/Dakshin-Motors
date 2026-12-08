@@ -134,9 +134,9 @@ leadsRouter.post('/test-rides', requireAuth, (req, res) => {
     return;
   }
 
-  const vehicle = db.prepare(`SELECT id, brand, model, year FROM vehicles WHERE id = ?`).get(parsed.data.vehicleId) as
-    | {id: string; brand: string; model: string; year: number}
-    | undefined;
+  const vehicle = db
+    .prepare(`SELECT id, brand, model, year FROM vehicles WHERE id = ? AND deleted_at IS NULL`)
+    .get(parsed.data.vehicleId) as {id: string; brand: string; model: string; year: number} | undefined;
   if (!vehicle) {
     res.status(404).json({error: 'Vehicle not found'});
     return;
@@ -321,9 +321,17 @@ leadsRouter.get('/my/activity', requireAuth, (req, res) => {
 
 // Wishlist & Compare toggles
 leadsRouter.post('/wishlist/:vehicleId', requireAuth, (req, res) => {
+  const vehicleId = String(req.params.vehicleId);
+  const v = db
+    .prepare(`SELECT id, status FROM vehicles WHERE id = ? AND deleted_at IS NULL`)
+    .get(vehicleId) as {id: string; status: string} | undefined;
+  if (!v || ['Draft', 'Archived'].includes(v.status)) {
+    res.status(404).json({error: 'Vehicle not found'});
+    return;
+  }
   db.prepare(`INSERT OR IGNORE INTO wishlists (user_id, vehicle_id, created_at) VALUES (?, ?, ?)`).run(
     req.authUser!.id,
-    String(req.params.vehicleId),
+    vehicleId,
     new Date().toISOString()
   );
   res.json({saved: true});
@@ -338,6 +346,14 @@ leadsRouter.delete('/wishlist/:vehicleId', requireAuth, (req, res) => {
 });
 
 leadsRouter.post('/compare/:vehicleId', requireAuth, (req, res) => {
+  const vehicleId = String(req.params.vehicleId);
+  const v = db
+    .prepare(`SELECT id, status FROM vehicles WHERE id = ? AND deleted_at IS NULL`)
+    .get(vehicleId) as {id: string; status: string} | undefined;
+  if (!v || ['Draft', 'Archived'].includes(v.status)) {
+    res.status(404).json({error: 'Vehicle not found'});
+    return;
+  }
   const count = (
     db.prepare(`SELECT COUNT(*) as c FROM compare_lists WHERE user_id = ?`).get(req.authUser!.id) as {c: number}
   ).c;
@@ -347,7 +363,7 @@ leadsRouter.post('/compare/:vehicleId', requireAuth, (req, res) => {
   }
   db.prepare(`INSERT OR IGNORE INTO compare_lists (user_id, vehicle_id, created_at) VALUES (?, ?, ?)`).run(
     req.authUser!.id,
-    String(req.params.vehicleId),
+    vehicleId,
     new Date().toISOString()
   );
   res.json({added: true});

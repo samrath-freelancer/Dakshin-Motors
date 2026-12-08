@@ -42,7 +42,7 @@ export const TradeInView: React.FC<Props> = ({onNotify}) => {
 
   if (submitted) {
     return (
-      <div className="max-w-xl mx-auto my-12 rounded-xl bg-white dark:bg-[#13161B] border border-neutral-200 dark:border-neutral-800 p-8 text-center space-y-3">
+      <div className="max-w-xl mx-4 sm:mx-auto my-12 rounded-xl bg-white dark:bg-[#13161B] border border-neutral-200 dark:border-neutral-800 p-8 text-center space-y-3">
         <CheckCircle2 className="w-10 h-10 text-emerald-600 mx-auto" />
         <h2 className="text-xl font-bold">Valuation Request Received</h2>
         <p className="text-sm text-neutral-600 dark:text-neutral-400">
@@ -92,7 +92,7 @@ export const TradeInView: React.FC<Props> = ({onNotify}) => {
           <input
             type="tel"
             required
-            placeholder="Phone (+91 ...)"
+            placeholder="Phone (e.g. +91 98450 24680)"
             value={form.ownerPhone}
             onChange={(e) => setForm({...form, ownerPhone: e.target.value})}
             className="px-3 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm"

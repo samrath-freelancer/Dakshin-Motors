@@ -152,7 +152,7 @@ export const AuthView: React.FC<Props> = ({needsAdminBootstrap, requiresSetupTok
 
   if (mfaEnroll && pendingUser) {
     return (
-      <div className="max-w-md mx-auto my-10 rounded-xl bg-white dark:bg-[#13161B] border border-neutral-200 dark:border-neutral-800 p-6 space-y-5">
+      <div className="max-w-md mx-4 sm:mx-auto my-8 sm:my-10 rounded-xl bg-white dark:bg-[#13161B] border border-neutral-200 dark:border-neutral-800 p-6 space-y-5">
         <div className="flex items-center gap-2 text-[#C84B16]">
           <ShieldCheck className="w-5 h-5" />
           <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">Mandatory Admin 2FA Setup</h2>
@@ -163,7 +163,7 @@ export const AuthView: React.FC<Props> = ({needsAdminBootstrap, requiresSetupTok
         <div className="flex justify-center bg-white p-3 rounded-lg border border-neutral-200">
           <img src={mfaEnroll.qrDataUrl} alt="TOTP QR Code" className="w-44 h-44" />
         </div>
-        <div className="text-xs font-mono-tabular bg-neutral-100 dark:bg-neutral-900 p-3 rounded-lg space-y-1">
+        <div className="text-xs font-mono-tabular bg-neutral-100 dark:bg-neutral-900 p-3 rounded-lg space-y-1 break-all">
           <div className="text-neutral-500">Manual key: {mfaEnroll.secret}</div>
           <div className="text-neutral-500 pt-1">Backup codes: {mfaEnroll.backupCodes.join(' · ')}</div>
         </div>
@@ -190,7 +190,7 @@ export const AuthView: React.FC<Props> = ({needsAdminBootstrap, requiresSetupTok
 
   if (awaitingEmailVerify && pendingUser) {
     return (
-      <div className="max-w-md mx-auto my-10 rounded-xl bg-white dark:bg-[#13161B] border border-neutral-200 dark:border-neutral-800 p-6 space-y-4">
+      <div className="max-w-md mx-4 sm:mx-auto my-8 sm:my-10 rounded-xl bg-white dark:bg-[#13161B] border border-neutral-200 dark:border-neutral-800 p-6 space-y-4">
         <h2 className="text-lg font-semibold">Verify Your Email</h2>
         <p className="text-xs text-neutral-600 dark:text-neutral-400">
           Enter the 6-digit verification code sent to <strong>{pendingUser.email}</strong> (expires in 5 minutes).
@@ -219,7 +219,7 @@ export const AuthView: React.FC<Props> = ({needsAdminBootstrap, requiresSetupTok
   }
 
   return (
-    <div className="max-w-md mx-auto my-10 rounded-xl bg-white dark:bg-[#13161B] border border-neutral-200 dark:border-neutral-800 p-6 space-y-6">
+    <div className="max-w-md mx-4 sm:mx-auto my-8 sm:my-10 rounded-xl bg-white dark:bg-[#13161B] border border-neutral-200 dark:border-neutral-800 p-6 space-y-6">
       <div className="flex flex-wrap gap-1 p-1 rounded-lg bg-neutral-100 dark:bg-neutral-800 text-xs">
         <button
           type="button"
@@ -272,7 +272,7 @@ export const AuthView: React.FC<Props> = ({needsAdminBootstrap, requiresSetupTok
           />
           <input
             type="tel"
-            placeholder="Showroom Phone (+91 ...)"
+            placeholder="Showroom Phone (e.g. +91 98450 24680)"
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
             className="w-full px-3 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm"
@@ -366,7 +366,7 @@ export const AuthView: React.FC<Props> = ({needsAdminBootstrap, requiresSetupTok
           <input
             type="tel"
             required
-            placeholder="Mobile Number (+91 ...)"
+            placeholder="Mobile Number (e.g. +91 98450 24680)"
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
             className="w-full px-3 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm"
@@ -409,17 +409,25 @@ export const AuthView: React.FC<Props> = ({needsAdminBootstrap, requiresSetupTok
           />
           <button
             type="button"
+            disabled={busy}
             onClick={async () => {
-              const res = await apiFetch<{devPreviewToken?: string; message: string}>('/api/v1/auth/password-reset/request', {
-                method: 'POST',
-                body: JSON.stringify({email}),
-              });
-              if (res.devPreviewToken) setDevResetHint(res.devPreviewToken);
-              onNotify(res.message, 'ok');
+              setBusy(true);
+              try {
+                const res = await apiFetch<{devPreviewToken?: string; message: string}>('/api/v1/auth/password-reset/request', {
+                  method: 'POST',
+                  body: JSON.stringify({email}),
+                });
+                if (res.devPreviewToken) setDevResetHint(res.devPreviewToken);
+                onNotify(res.message, 'ok');
+              } catch (err) {
+                onNotify(err instanceof Error ? err.message : 'Unable to send reset request', 'err');
+              } finally {
+                setBusy(false);
+              }
             }}
-            className="w-full py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 text-xs font-semibold"
+            className="w-full py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 text-xs font-semibold disabled:opacity-50"
           >
-            Request Reset Token
+            {busy ? 'Requesting...' : 'Request Reset Token'}
           </button>
           {devResetHint && (
             <div className="text-xs bg-amber-50 dark:bg-amber-950/30 p-2 rounded font-mono-tabular break-all">

@@ -6,6 +6,7 @@ const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   PORT: z.coerce.number().int().positive().default(3000),
   APP_URL: z.string().optional().default('http://localhost:3000'),
+  ALLOWED_ORIGINS: z.string().optional().default(''),
   SESSION_SECRET: z.string().optional(),
   FIELD_ENCRYPTION_KEY: z.string().optional(),
   ADMIN_SETUP_TOKEN: z.string().optional(),
@@ -19,7 +20,11 @@ const envSchema = z.object({
 
 const parsed = envSchema.safeParse(process.env);
 if (!parsed.success) {
-  console.error('Invalid environment configuration:', parsed.error.flatten().fieldErrors);
+  if (process.env.NODE_ENV === 'production') {
+    console.error('Invalid environment configuration.');
+  } else {
+    console.error('Invalid environment configuration:', parsed.error.flatten().fieldErrors);
+  }
   process.exit(1);
 }
 

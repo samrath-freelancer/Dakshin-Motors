@@ -66,7 +66,11 @@ export const BuyerPortalView: React.FC<Props> = ({
         <button
           type="button"
           onClick={async () => {
-            await apiFetch('/api/v1/auth/logout', {method: 'POST'});
+            try {
+              await apiFetch('/api/v1/auth/logout', {method: 'POST'});
+            } catch {
+              // ignore server error during sign out cleanup
+            }
             setAuthToken(null);
             onLogout();
           }}
@@ -83,13 +87,17 @@ export const BuyerPortalView: React.FC<Props> = ({
             Verify your email to send vehicle enquiries and book showroom test rides.
             {devOtp && <span className="ml-2 font-mono-tabular font-bold">Preview OTP: {devOtp}</span>}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={async () => {
-                const res = await apiFetch<{devPreviewOtp?: string}>('/api/v1/auth/verify-email/send', {method: 'POST'});
-                if (res.devPreviewOtp) setDevOtp(res.devPreviewOtp);
-                onNotify('Verification code sent', 'ok');
+                try {
+                  const res = await apiFetch<{devPreviewOtp?: string}>('/api/v1/auth/verify-email/send', {method: 'POST'});
+                  if (res.devPreviewOtp) setDevOtp(res.devPreviewOtp);
+                  onNotify('Verification code sent', 'ok');
+                } catch (err) {
+                  onNotify(err instanceof Error ? err.message : 'Unable to send verification code', 'err');
+                }
               }}
               className="px-3 py-1.5 rounded-lg border border-amber-400 text-xs font-medium"
             >
@@ -105,12 +113,16 @@ export const BuyerPortalView: React.FC<Props> = ({
             <button
               type="button"
               onClick={async () => {
-                await apiFetch('/api/v1/auth/verify-email/confirm', {
-                  method: 'POST',
-                  body: JSON.stringify({code: verifyOtp}),
-                });
-                onNotify('Email verified!', 'ok');
-                onRefreshActivity();
+                try {
+                  await apiFetch('/api/v1/auth/verify-email/confirm', {
+                    method: 'POST',
+                    body: JSON.stringify({code: verifyOtp}),
+                  });
+                  onNotify('Email verified!', 'ok');
+                  onRefreshActivity();
+                } catch (err) {
+                  onNotify(err instanceof Error ? err.message : 'Invalid verification code', 'err');
+                }
               }}
               className="px-3 py-1.5 rounded-lg bg-[#C84B16] text-white text-xs font-semibold"
             >
@@ -120,7 +132,7 @@ export const BuyerPortalView: React.FC<Props> = ({
         </div>
       )}
 
-      <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-neutral-100 dark:bg-neutral-800 text-xs">
+      <div className="flex flex-wrap items-center gap-1 p-1 rounded-lg bg-neutral-100 dark:bg-neutral-800 text-xs w-fit max-w-full">
         <button
           type="button"
           onClick={() => setTab('activity')}
@@ -230,10 +242,14 @@ export const BuyerPortalView: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={async () => {
-                  const res = await apiFetch<{secret: string; qrDataUrl: string; backupCodes: string[]}>('/api/v1/auth/mfa/setup', {
-                    method: 'POST',
-                  });
-                  setMfaSetup(res);
+                  try {
+                    const res = await apiFetch<{secret: string; qrDataUrl: string; backupCodes: string[]}>('/api/v1/auth/mfa/setup', {
+                      method: 'POST',
+                    });
+                    setMfaSetup(res);
+                  } catch (err) {
+                    onNotify(err instanceof Error ? err.message : 'Unable to start 2FA setup', 'err');
+                  }
                 }}
                 className="px-4 py-2 rounded-lg bg-[#C84B16] text-white text-xs font-semibold"
               >
@@ -247,7 +263,7 @@ export const BuyerPortalView: React.FC<Props> = ({
                   <br />
                   Backup: {mfaSetup.backupCodes.join(' · ')}
                 </p>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <input
                     type="text"
                     placeholder="6-digit code"
@@ -258,13 +274,17 @@ export const BuyerPortalView: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={async () => {
-                      await apiFetch('/api/v1/auth/mfa/verify', {
-                        method: 'POST',
-                        body: JSON.stringify({code: totpInput}),
-                      });
-                      onNotify('2FA enabled!', 'ok');
-                      setMfaSetup(null);
-                      onRefreshActivity();
+                      try {
+                        await apiFetch('/api/v1/auth/mfa/verify', {
+                          method: 'POST',
+                          body: JSON.stringify({code: totpInput}),
+                        });
+                        onNotify('2FA enabled!', 'ok');
+                        setMfaSetup(null);
+                        onRefreshActivity();
+                      } catch (err) {
+                        onNotify(err instanceof Error ? err.message : 'Invalid authenticator code', 'err');
+                      }
                     }}
                     className="px-3 py-1.5 rounded-lg bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 text-xs font-semibold"
                   >
@@ -276,14 +296,19 @@ export const BuyerPortalView: React.FC<Props> = ({
           </div>
 
           <div className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#13161B] p-5 space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-base font-semibold">Active Sessions ({sessions.length})</h2>
               <button
                 type="button"
                 onClick={async () => {
-                  await apiFetch('/api/v1/auth/logout-all', {method: 'POST'});
-                  setAuthToken(null);
-                  onLogout();
+                  try {
+                    await apiFetch('/api/v1/auth/logout-all', {method: 'POST'});
+                    setAuthToken(null);
+                    onNotify('Signed out from all active sessions.', 'ok');
+                    onLogout();
+                  } catch (err) {
+                    onNotify(err instanceof Error ? err.message : 'Unable to revoke sessions', 'err');
+                  }
                 }}
                 className="text-xs font-semibold text-red-600 hover:underline"
               >
@@ -315,13 +340,19 @@ export const BuyerPortalView: React.FC<Props> = ({
             <button
               type="button"
               onClick={async () => {
-                const data = await apiFetch('/api/v1/privacy/export');
-                const blob = new Blob([JSON.stringify(data, null, 2)], {type: 'application/json'});
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = 'dakshin-motors-my-data.json';
-                a.click();
+                try {
+                  const data = await apiFetch('/api/v1/privacy/export');
+                  const blob = new Blob([JSON.stringify(data, null, 2)], {type: 'application/json'});
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = 'dakshin-motors-my-data.json';
+                  a.click();
+                  setTimeout(() => URL.revokeObjectURL(url), 1000);
+                  onNotify('Personal data export downloaded.', 'ok');
+                } catch (err) {
+                  onNotify(err instanceof Error ? err.message : 'Unable to export personal data', 'err');
+                }
               }}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 text-xs font-semibold"
             >

@@ -3,7 +3,7 @@ import http from 'node:http';
 import path from 'node:path';
 import express from 'express';
 import {createServer as createViteServer} from 'vite';
-import {attachAuth, verifyCsrf} from './server/authMiddleware.ts';
+import {attachAuth, getClientIp, verifyCsrf} from './server/authMiddleware.ts';
 import {db, STORAGE_DIRS} from './server/db.ts';
 import {env} from './server/env.ts';
 import {logger} from './server/logger.ts';
@@ -11,7 +11,32 @@ import {adminRouter} from './server/routes/admin.ts';
 import {authRouter} from './server/routes/auth.ts';
 import {leadsRouter} from './server/routes/leads.ts';
 import {vehiclesRouter} from './server/routes/vehicles.ts';
+import {checkRateLimit} from './server/security.ts';
 import {ensureSeedData} from './server/seed.ts';
+
+function isAllowedOrigin(origin: string, req: express.Request): boolean {
+  try {
+    const parsed = new URL(origin);
+    const reqHost = ((req.headers['x-forwarded-host'] as string) || req.headers.host || '').split(',')[0].trim();
+    if (reqHost && parsed.host === reqHost) return true;
+    const configured = [env.APP_URL, ...env.ALLOWED_ORIGINS.split(',')]
+      .map((s) => s.trim())
+      .filter((s) => s && s !== 'MY_APP_URL');
+    for (const entry of configured) {
+      try {
+        if (new URL(entry).origin === parsed.origin) return true;
+      } catch {
+        // ignore invalid configured origin
+      }
+    }
+    if (env.NODE_ENV !== 'production' && ['localhost', '127.0.0.1'].includes(parsed.hostname)) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
 
 export async function createApp() {
   const app = express();
@@ -19,15 +44,74 @@ export async function createApp() {
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
 
-  // Security headers
+  // Block direct access to environment files, source folders, storage DB/originals, and infra configs
+  app.use((req, res, next) => {
+    if (
+      /^\/(\.env|\.git|storage\/|server\/|tests\/|package(-lock)?\.json|bun\.lock|Dockerfile|render\.yaml|Caddyfile|tsconfig\.json|docker-compose\.yml)/i.test(
+        req.path
+      )
+    ) {
+      res.status(404).json({error: 'Not found'});
+      return;
+    }
+    next();
+  });
+
+  // Security headers (preserve iframe compatibility for embedded preview while hardening CSP & content sniffing)
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-XSS-Protection', '0');
+    res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=(self)');
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' blob:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'self'; form-action 'self'"
+    );
     if (env.NODE_ENV === 'production') {
       res.setHeader('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload');
+    }
+    next();
+  });
+
+  // Strict CORS middleware for API endpoints (no wildcard * on authenticated APIs)
+  app.use('/api', (req, res, next) => {
+    const origin = req.headers.origin;
+    if (origin) {
+      if (!isAllowedOrigin(origin, req)) {
+        res.status(403).json({error: 'Origin not allowed'});
+        return;
+      }
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
+    }
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
+
+  // Global sliding-window rate limiter on API endpoints (excludes healthcheck)
+  app.use('/api', (req, res, next) => {
+    if (req.path === '/health') {
+      next();
+      return;
+    }
+    const ip = getClientIp(req);
+    const limit = ['GET', 'HEAD'].includes(req.method) ? 240 : 120;
+    const rl = checkRateLimit(`api:${req.method === 'GET' ? 'read' : 'write'}:${ip}`, limit, 60 * 1000);
+    res.setHeader('RateLimit-Limit', String(limit));
+    res.setHeader('RateLimit-Remaining', String(rl.remaining));
+    if (!rl.allowed) {
+      res.setHeader('Retry-After', String(rl.retryAfterSec));
+      res.status(429).json({error: 'Too many requests. Please slow down and try again shortly.'});
+      return;
     }
     next();
   });

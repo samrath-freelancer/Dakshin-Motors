@@ -109,6 +109,12 @@ export const VehicleDetailView: React.FC<Props> = ({
         setSimilar(res.similar);
         setMediaTab(res.spin?.mode === 'SPIN_360' ? 'spin' : res.videoAsset ? 'video' : 'gallery');
         setMessage(`Hi ${dealer.businessName}, I'm interested in the ${res.vehicle.year} ${res.vehicle.brand} ${res.vehicle.model}.`);
+        const pdpTitle = `${res.vehicle.year} ${res.vehicle.brand} ${res.vehicle.model} — ${dealer.businessName}`;
+        const pdpDesc = `${res.vehicle.year} ${res.vehicle.brand} ${res.vehicle.model} (${res.vehicle.variant}) · ${formatKm(res.vehicle.kmDriven)} · ${formatINR(res.vehicle.askingPrice)} in ${res.vehicle.locationCity}.`;
+        document.title = pdpTitle;
+        document.querySelector('meta[name="description"]')?.setAttribute('content', pdpDesc);
+        document.querySelector('meta[property="og:title"]')?.setAttribute('content', pdpTitle);
+        document.querySelector('meta[property="og:description"]')?.setAttribute('content', pdpDesc);
       })
       .catch((err) => {
         if (active) onNotify(err instanceof Error ? err.message : 'Unable to load vehicle', 'err');
@@ -229,9 +235,9 @@ export const VehicleDetailView: React.FC<Props> = ({
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 pb-24 lg:pb-12 space-y-10">
-      <script type="application/ld+json">{JSON.stringify(jsonLd)}</script>
+      <script type="application/ld+json">{JSON.stringify(jsonLd).replace(/</g, '\\u003c')}</script>
 
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <button
           type="button"
           onClick={onBack}
@@ -241,7 +247,7 @@ export const VehicleDetailView: React.FC<Props> = ({
           Back to Inventory
         </button>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => {
@@ -284,7 +290,7 @@ export const VehicleDetailView: React.FC<Props> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Left: Interactive Media Stage */}
         <div className="lg:col-span-7 space-y-6">
-          <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-neutral-100 dark:bg-neutral-800 text-xs">
+          <div className="flex flex-wrap items-center gap-1 p-1 rounded-lg bg-neutral-100 dark:bg-neutral-800 text-xs w-fit max-w-full">
             <button
               type="button"
               onClick={() => setMediaTab('spin')}
@@ -488,16 +494,25 @@ export const VehicleDetailView: React.FC<Props> = ({
                 </div>
 
                 {user ? (
-                  <a
-                    href={whatsappUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() => trackEvent('whatsapp_click')}
-                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 text-sm font-medium hover:bg-neutral-50 dark:hover:bg-neutral-800"
-                  >
-                    <MessageCircle className="w-4 h-4 text-emerald-600" />
-                    Chat on WhatsApp ({dealer.phone})
-                  </a>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <a
+                      href={whatsappUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => trackEvent('whatsapp_click')}
+                      className="w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 text-xs sm:text-sm font-medium hover:bg-neutral-50 dark:hover:bg-neutral-800"
+                    >
+                      <MessageCircle className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <span>WhatsApp Advisor</span>
+                    </a>
+                    <a
+                      href={`tel:${dealer.phone.replace(/\s+/g, '')}`}
+                      className="w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 text-xs sm:text-sm font-medium hover:bg-neutral-50 dark:hover:bg-neutral-800"
+                    >
+                      <Phone className="w-4 h-4 text-[#C84B16] shrink-0" />
+                      <span>{dealer.phone}</span>
+                    </a>
+                  </div>
                 ) : (
                   <button
                     type="button"
@@ -526,7 +541,7 @@ export const VehicleDetailView: React.FC<Props> = ({
                 <input
                   type="tel"
                   required
-                  placeholder="Your mobile number (+91 ...)"
+                  placeholder="Your mobile number (e.g. +91 98450 24680)"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   className="w-full px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm"
@@ -561,7 +576,7 @@ export const VehicleDetailView: React.FC<Props> = ({
             {activeAction === 'testride' && (
               <form onSubmit={handleTestRideSubmit} className="pt-4 border-t border-neutral-200 dark:border-neutral-800 space-y-3">
                 <h3 className="text-sm font-semibold">Book Showroom Test Ride</h3>
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <input
                     type="date"
                     required

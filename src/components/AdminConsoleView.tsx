@@ -13,7 +13,7 @@ import {
   Upload,
 } from 'lucide-react';
 import React, {useEffect, useRef, useState} from 'react';
-import {apiFetch} from '../lib/api.ts';
+import {apiFetch, getAuthToken} from '../lib/api.ts';
 import {formatINR, formatKm} from '../lib/format.ts';
 import type {
   AuthUser,
@@ -105,22 +105,53 @@ export const AdminConsoleView: React.FC<Props> = ({
   const [settingsForm, setSettingsForm] = useState<DealerProfile>(dealer);
 
   const loadInventory = async () => {
-    const res = await apiFetch<{items: Vehicle[]}>('/api/v1/vehicles?pageSize=50&status=ALL');
-    setVehicles(res.items);
+    try {
+      const res = await apiFetch<{items: Vehicle[]}>('/api/v1/vehicles?pageSize=50&status=ALL');
+      setVehicles(res.items);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Unable to load inventory', 'err');
+    }
   };
 
   const loadVehicleDetail = async (id: string) => {
-    const res = await apiFetch<{
-      vehicle: Vehicle;
-      images: VehicleImageItem[];
-      spin: SpinData;
-    }>(`/api/v1/vehicles/${id}`);
-    setEditForm(res.vehicle);
-    setImages(res.images);
-    setSpin(res.spin);
-    const jobsRes = await apiFetch<{jobs: VideoJob[]; assets: VideoAsset[]}>(`/api/v1/vehicles/${id}/video-jobs`);
-    setVideoJobs(jobsRes.jobs);
-    setVideoAssets(jobsRes.assets);
+    try {
+      const res = await apiFetch<{
+        vehicle: Vehicle;
+        images: VehicleImageItem[];
+        spin: SpinData;
+      }>(`/api/v1/vehicles/${id}`);
+      setEditForm(res.vehicle);
+      setImages(res.images);
+      setSpin(res.spin);
+      const jobsRes = await apiFetch<{jobs: VideoJob[]; assets: VideoAsset[]}>(`/api/v1/vehicles/${id}/video-jobs`);
+      setVideoJobs(jobsRes.jobs);
+      setVideoAssets(jobsRes.assets);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Unable to load vehicle details', 'err');
+    }
+  };
+
+  const handleExportCsv = async () => {
+    try {
+      const token = getAuthToken();
+      const res = await fetch('/api/v1/vehicles/export/csv', {
+        credentials: 'include',
+        headers: token ? {Authorization: `Bearer ${token}`} : {},
+      });
+      if (!res.ok) {
+        throw new Error(`Export failed (${res.status})`);
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'dakshin-motors-inventory.csv';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      onNotify('Inventory CSV exported.', 'ok');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'CSV export failed', 'err');
+    }
   };
 
   useEffect(() => {
@@ -354,13 +385,14 @@ export const AdminConsoleView: React.FC<Props> = ({
             <div className="p-3.5 border-b border-neutral-200 dark:border-neutral-800 flex items-center justify-between gap-2">
               <span className="text-sm font-semibold">Listings ({vehicles.length})</span>
               <div className="flex items-center gap-1.5">
-                <a
-                  href="/api/v1/vehicles/export/csv"
+                <button
+                  type="button"
+                  onClick={() => void handleExportCsv()}
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-neutral-300 dark:border-neutral-700 text-xs font-medium hover:bg-neutral-50 dark:hover:bg-neutral-800"
                 >
                   <Download className="w-3.5 h-3.5" />
                   CSV
-                </a>
+                </button>
                 <button
                   type="button"
                   onClick={startNewVehicle}
@@ -432,12 +464,16 @@ export const AdminConsoleView: React.FC<Props> = ({
                           <button
                             type="button"
                             onClick={async () => {
-                              const res = await apiFetch<{id: string}>(`/api/v1/vehicles/${selectedId}/duplicate`, {
-                                method: 'POST',
-                              });
-                              await loadInventory();
-                              setSelectedId(res.id);
-                              onNotify('Listing duplicated into Draft', 'ok');
+                              try {
+                                const res = await apiFetch<{id: string}>(`/api/v1/vehicles/${selectedId}/duplicate`, {
+                                  method: 'POST',
+                                });
+                                await loadInventory();
+                                setSelectedId(res.id);
+                                onNotify('Listing duplicated into Draft', 'ok');
+                              } catch (err) {
+                                onNotify(err instanceof Error ? err.message : 'Unable to duplicate listing', 'err');
+                              }
                             }}
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-neutral-300 dark:border-neutral-700"
                           >
@@ -447,14 +483,18 @@ export const AdminConsoleView: React.FC<Props> = ({
                           <button
                             type="button"
                             onClick={async () => {
-                              await apiFetch(`/api/v1/vehicles/${selectedId}`, {
-                                method: 'PATCH',
-                                body: JSON.stringify({status: 'Sold'}),
-                              });
-                              await loadVehicleDetail(selectedId);
-                              await loadInventory();
-                              onInventoryChanged();
-                              onNotify('Marked as Sold (retained for Recently Sold proof)', 'ok');
+                              try {
+                                await apiFetch(`/api/v1/vehicles/${selectedId}`, {
+                                  method: 'PATCH',
+                                  body: JSON.stringify({status: 'Sold'}),
+                                });
+                                await loadVehicleDetail(selectedId);
+                                await loadInventory();
+                                onInventoryChanged();
+                                onNotify('Marked as Sold (retained for Recently Sold proof)', 'ok');
+                              } catch (err) {
+                                onNotify(err instanceof Error ? err.message : 'Unable to update listing status', 'err');
+                              }
                             }}
                             className="px-2.5 py-1.5 rounded-lg border border-neutral-300 dark:border-neutral-700"
                           >
@@ -465,7 +505,7 @@ export const AdminConsoleView: React.FC<Props> = ({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
                     <div>
                       <label className="block text-neutral-500 mb-1">Brand</label>
                       <input
@@ -699,12 +739,17 @@ export const AdminConsoleView: React.FC<Props> = ({
                                   <button
                                     type="button"
                                     onClick={async () => {
-                                      await apiFetch(`/api/v1/vehicles/${selectedId}/images/reorder`, {
-                                        method: 'PATCH',
-                                        body: JSON.stringify({coverImageId: img.id, items: []}),
-                                      });
-                                      await loadVehicleDetail(selectedId);
-                                      await loadInventory();
+                                      try {
+                                        await apiFetch(`/api/v1/vehicles/${selectedId}/images/reorder`, {
+                                          method: 'PATCH',
+                                          body: JSON.stringify({coverImageId: img.id, items: []}),
+                                        });
+                                        await loadVehicleDetail(selectedId);
+                                        await loadInventory();
+                                        onNotify('Cover photo updated.', 'ok');
+                                      } catch (err) {
+                                        onNotify(err instanceof Error ? err.message : 'Unable to update cover photo', 'err');
+                                      }
                                     }}
                                     className={`px-1.5 py-0.5 rounded ${img.isCover ? 'bg-[#C84B16] text-white' : 'border border-neutral-300 dark:border-neutral-700'}`}
                                   >
@@ -714,10 +759,16 @@ export const AdminConsoleView: React.FC<Props> = ({
                                     type="button"
                                     aria-label="Delete image"
                                     onClick={async () => {
-                                      await apiFetch(`/api/v1/vehicles/${selectedId}/images/${img.id}`, {
-                                        method: 'DELETE',
-                                      });
-                                      await loadVehicleDetail(selectedId);
+                                      try {
+                                        await apiFetch(`/api/v1/vehicles/${selectedId}/images/${img.id}`, {
+                                          method: 'DELETE',
+                                        });
+                                        await loadVehicleDetail(selectedId);
+                                        await loadInventory();
+                                        onNotify('Photo deleted.', 'ok');
+                                      } catch (err) {
+                                        onNotify(err instanceof Error ? err.message : 'Unable to delete photo', 'err');
+                                      }
                                     }}
                                     className="p-1 text-red-600 hover:bg-red-50 rounded"
                                   >
@@ -829,12 +880,16 @@ export const AdminConsoleView: React.FC<Props> = ({
                           title={`${editForm.year} ${editForm.brand} ${editForm.model}`}
                           adminEditable
                           onSaveHotspots={async (hotspots: SpinHotspot[]) => {
-                            await apiFetch(`/api/v1/vehicles/${selectedId}/spin/hotspots`, {
-                              method: 'POST',
-                              body: JSON.stringify({hotspots}),
-                            });
-                            await loadVehicleDetail(selectedId);
-                            onNotify('Hotspots saved!', 'ok');
+                            try {
+                              await apiFetch(`/api/v1/vehicles/${selectedId}/spin/hotspots`, {
+                                method: 'POST',
+                                body: JSON.stringify({hotspots}),
+                              });
+                              await loadVehicleDetail(selectedId);
+                              onNotify('Hotspots saved!', 'ok');
+                            } catch (err) {
+                              onNotify(err instanceof Error ? err.message : 'Unable to save hotspots', 'err');
+                            }
                           }}
                         />
                       </div>
@@ -874,12 +929,17 @@ export const AdminConsoleView: React.FC<Props> = ({
                     <select
                       value={String(e.pipeline_status)}
                       onChange={async (ev) => {
-                        await apiFetch(`/api/v1/admin/inbox/enquiry/${e.id}`, {
-                          method: 'PATCH',
-                          body: JSON.stringify({pipelineStatus: ev.target.value}),
-                        });
-                        onNotify('Lead status updated', 'ok');
-                        void apiFetch<typeof leads>('/api/v1/admin/inbox').then(setLeads);
+                        try {
+                          await apiFetch(`/api/v1/admin/inbox/enquiry/${e.id}`, {
+                            method: 'PATCH',
+                            body: JSON.stringify({pipelineStatus: ev.target.value}),
+                          });
+                          onNotify('Lead status updated', 'ok');
+                          const updated = await apiFetch<typeof leads>('/api/v1/admin/inbox');
+                          setLeads(updated);
+                        } catch (err) {
+                          onNotify(err instanceof Error ? err.message : 'Unable to update lead status', 'err');
+                        }
                       }}
                       className="px-3 py-1.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-xs font-medium"
                     >
@@ -915,12 +975,17 @@ export const AdminConsoleView: React.FC<Props> = ({
                     <select
                       value={String(t.status)}
                       onChange={async (ev) => {
-                        await apiFetch(`/api/v1/admin/inbox/test-ride/${t.id}`, {
-                          method: 'PATCH',
-                          body: JSON.stringify({status: ev.target.value}),
-                        });
-                        onNotify('Test ride status updated', 'ok');
-                        void apiFetch<typeof leads>('/api/v1/admin/inbox').then(setLeads);
+                        try {
+                          await apiFetch(`/api/v1/admin/inbox/test-ride/${t.id}`, {
+                            method: 'PATCH',
+                            body: JSON.stringify({status: ev.target.value}),
+                          });
+                          onNotify('Test ride status updated', 'ok');
+                          const updated = await apiFetch<typeof leads>('/api/v1/admin/inbox');
+                          setLeads(updated);
+                        } catch (err) {
+                          onNotify(err instanceof Error ? err.message : 'Unable to update test ride status', 'err');
+                        }
                       }}
                       className="px-3 py-1.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-xs font-medium"
                     >
@@ -958,12 +1023,17 @@ export const AdminConsoleView: React.FC<Props> = ({
                     <select
                       value={String(ti.pipeline_status)}
                       onChange={async (ev) => {
-                        await apiFetch(`/api/v1/admin/inbox/trade-in/${ti.id}`, {
-                          method: 'PATCH',
-                          body: JSON.stringify({pipelineStatus: ev.target.value}),
-                        });
-                        onNotify('Trade-in status updated', 'ok');
-                        void apiFetch<typeof leads>('/api/v1/admin/inbox').then(setLeads);
+                        try {
+                          await apiFetch(`/api/v1/admin/inbox/trade-in/${ti.id}`, {
+                            method: 'PATCH',
+                            body: JSON.stringify({pipelineStatus: ev.target.value}),
+                          });
+                          onNotify('Trade-in status updated', 'ok');
+                          const updated = await apiFetch<typeof leads>('/api/v1/admin/inbox');
+                          setLeads(updated);
+                        } catch (err) {
+                          onNotify(err instanceof Error ? err.message : 'Unable to update trade-in status', 'err');
+                        }
                       }}
                       className="px-3 py-1.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-xs font-medium"
                     >
@@ -1088,11 +1158,16 @@ export const AdminConsoleView: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={async () => {
-                        await apiFetch(`/api/v1/auth/staff/${st.id}`, {method: 'DELETE'});
-                        const r = await apiFetch<{staff: Array<Record<string, unknown>>}>('/api/v1/auth/staff');
-                        setStaff(r.staff);
+                        try {
+                          await apiFetch(`/api/v1/auth/staff/${st.id}`, {method: 'DELETE'});
+                          const r = await apiFetch<{staff: Array<Record<string, unknown>>}>('/api/v1/auth/staff');
+                          setStaff(r.staff);
+                          onNotify('Staff member removed.', 'ok');
+                        } catch (err) {
+                          onNotify(err instanceof Error ? err.message : 'Unable to remove staff member', 'err');
+                        }
                       }}
-                      className="text-red-600 hover:underline"
+                      className="text-red-600 hover:underline shrink-0"
                     >
                       Remove
                     </button>
@@ -1106,8 +1181,8 @@ export const AdminConsoleView: React.FC<Props> = ({
             <h2 className="text-base font-semibold">Immutable Security &amp; Audit Log</h2>
             <div className="max-h-96 overflow-y-auto divide-y divide-neutral-100 dark:divide-neutral-800 text-xs">
               {auditLogs.map((log) => (
-                <div key={String(log.id)} className="py-2 flex justify-between gap-3">
-                  <div>
+                <div key={String(log.id)} className="py-2 flex flex-wrap justify-between gap-2">
+                  <div className="min-w-0 break-words">
                     <span className="font-mono-tabular font-semibold">{String(log.action)}</span>
                     <span className="text-neutral-500 ml-2">
                       {String(log.actor_email || 'system')} · {String(log.entity_type)}

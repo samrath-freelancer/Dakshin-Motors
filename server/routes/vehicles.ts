@@ -217,7 +217,13 @@ vehiclesRouter.get('/export/csv', requireRole('SUPER_ADMIN', 'STAFF'), (req, res
     'Status',
     'Created At',
   ];
-  const escapeCsv = (val: unknown) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+  const escapeCsv = (val: unknown) => {
+    let str = String(val ?? '');
+    if (/^[=+\-@\t\r]/.test(str)) {
+      str = `'${str}`;
+    }
+    return `"${str.replace(/"/g, '""')}"`;
+  };
   const lines = [
     headers.join(','),
     ...rows.map((r) =>
@@ -507,31 +513,31 @@ vehiclesRouter.patch('/:id', requireRole('SUPER_ADMIN', 'STAFF'), (req, res) => 
       plate_blur_enabled = ?, sold_at = ?, updated_at = ?
      WHERE id = ?`
   ).run(
-    String(d.brand ?? existing.brand),
-    String(d.model ?? existing.model),
-    String(d.variant ?? existing.variant),
+    sanitizePlainText(String(d.brand ?? existing.brand), 60),
+    sanitizePlainText(String(d.model ?? existing.model), 80),
+    sanitizePlainText(String(d.variant ?? existing.variant), 100),
     Number(d.year ?? existing.year),
     Number(d.regYear ?? existing.reg_year),
     Number(d.kmDriven ?? existing.km_driven),
     String(d.fuel ?? existing.fuel),
     Number(d.engineCc ?? existing.engine_cc),
-    String(d.color ?? existing.color),
+    sanitizePlainText(String(d.color ?? existing.color), 50),
     Number(d.ownerCount ?? existing.owner_count),
-    String(d.regState ?? existing.reg_state),
-    String(d.rtoCode ?? existing.rto_code),
-    String(d.insuranceType ?? existing.insurance_type),
-    String(d.insuranceValidUntil ?? existing.insurance_valid_until),
+    sanitizePlainText(String(d.regState ?? existing.reg_state), 50),
+    sanitizePlainText(String(d.rtoCode ?? existing.rto_code).toUpperCase(), 15),
+    sanitizePlainText(String(d.insuranceType ?? existing.insurance_type), 60),
+    sanitizePlainText(String(d.insuranceValidUntil ?? existing.insurance_valid_until), 30),
     d.rcAvailable !== undefined ? (d.rcAvailable ? 1 : 0) : Number(existing.rc_available),
-    String(d.serviceHistory ?? existing.service_history),
+    sanitizePlainText(String(d.serviceHistory ?? existing.service_history), 200),
     d.accidentFree !== undefined ? (d.accidentFree ? 1 : 0) : Number(existing.accident_free),
     String(d.conditionGrade ?? existing.condition_grade),
     Number(d.askingPrice ?? existing.asking_price),
     d.negotiable !== undefined ? (d.negotiable ? 1 : 0) : Number(existing.negotiable),
-    String(d.branchId ?? existing.branch_id ?? ''),
-    String(d.locationCity ?? existing.location_city),
+    sanitizePlainText(String(d.branchId ?? existing.branch_id ?? ''), 60),
+    sanitizePlainText(String(d.locationCity ?? existing.location_city), 60),
     String(d.status ?? existing.status),
     d.description ? sanitizePlainText(d.description, 3000) : String(existing.description),
-    d.highlights ? JSON.stringify(d.highlights) : String(existing.highlights_json),
+    d.highlights ? JSON.stringify(d.highlights.map((h) => sanitizePlainText(h, 120))) : String(existing.highlights_json),
     d.plateBlurEnabled !== undefined ? (d.plateBlurEnabled ? 1 : 0) : Number(existing.plate_blur_enabled),
     soldAt,
     now,
@@ -804,8 +810,15 @@ vehiclesRouter.post('/:id/spin/hotspots', requireRole('SUPER_ADMIN', 'STAFF'), (
     return;
   }
 
+  const sanitizedHotspots = parsed.data.hotspots.map((h) => ({
+    ...h,
+    id: sanitizePlainText(h.id, 64),
+    title: sanitizePlainText(h.title, 80),
+    note: sanitizePlainText(h.note, 300),
+  }));
+
   db.prepare(`UPDATE spin_360 SET hotspots_json = ?, updated_at = ? WHERE vehicle_id = ?`).run(
-    JSON.stringify(parsed.data.hotspots),
+    JSON.stringify(sanitizedHotspots),
     new Date().toISOString(),
     vehicleId
   );
@@ -860,6 +873,14 @@ vehiclesRouter.post('/:id/publish', requireRole('SUPER_ADMIN', 'STAFF'), async (
 
 vehiclesRouter.get('/:id/video-jobs', (req, res) => {
   const vehicleId = String(req.params.id);
+  const isAdmin = Boolean(req.authUser && ['SUPER_ADMIN', 'STAFF'].includes(req.authUser.role));
+  const v = db
+    .prepare(`SELECT id, status FROM vehicles WHERE id = ? AND deleted_at IS NULL`)
+    .get(vehicleId) as {id: string; status: string} | undefined;
+  if (!v || (!isAdmin && ['Draft', 'Archived'].includes(v.status))) {
+    res.status(404).json({error: 'Vehicle not found'});
+    return;
+  }
   const jobs = db
     .prepare(`SELECT * FROM video_jobs WHERE vehicle_id = ? ORDER BY created_at DESC LIMIT 5`)
     .all(vehicleId);

@@ -36,15 +36,26 @@ adminRouter.post('/analytics/event', (req, res) => {
     return;
   }
   const {vehicleId, eventType, source} = parsed.data;
+  let validVehicleId: string | null = null;
+  if (vehicleId) {
+    const exists = db.prepare(`SELECT id FROM vehicles WHERE id = ? AND deleted_at IS NULL`).get(vehicleId) as
+      | {id: string}
+      | undefined;
+    if (!exists) {
+      res.status(404).json({error: 'Vehicle not found'});
+      return;
+    }
+    validVehicleId = exists.id;
+  }
   db.prepare(
     `INSERT INTO analytics_events (id, vehicle_id, event_type, source, created_at) VALUES (?, ?, ?, ?, ?)`
-  ).run(crypto.randomUUID(), vehicleId || null, eventType, sanitizePlainText(source, 40), new Date().toISOString());
+  ).run(crypto.randomUUID(), validVehicleId, eventType, sanitizePlainText(source, 40), new Date().toISOString());
 
-  if (vehicleId && eventType === 'video_play') {
-    db.prepare(`UPDATE vehicles SET video_plays_count = video_plays_count + 1 WHERE id = ?`).run(vehicleId);
+  if (validVehicleId && eventType === 'video_play') {
+    db.prepare(`UPDATE vehicles SET video_plays_count = video_plays_count + 1 WHERE id = ?`).run(validVehicleId);
   }
-  if (vehicleId && eventType === 'spin_interact') {
-    db.prepare(`UPDATE vehicles SET spin_interactions_count = spin_interactions_count + 1 WHERE id = ?`).run(vehicleId);
+  if (validVehicleId && eventType === 'spin_interact') {
+    db.prepare(`UPDATE vehicles SET spin_interactions_count = spin_interactions_count + 1 WHERE id = ?`).run(validVehicleId);
   }
   res.json({ok: true});
 });
@@ -171,10 +182,20 @@ adminRouter.put('/admin/settings', requireRole('SUPER_ADMIN'), (req, res) => {
     return;
   }
 
+  const cleanDealer = {
+    ...parsed.data,
+    businessName: sanitizePlainText(parsed.data.businessName, 80),
+    tagline: sanitizePlainText(parsed.data.tagline, 160),
+    phone: sanitizePlainText(parsed.data.phone, 24),
+    whatsappNumber: sanitizePlainText(parsed.data.whatsappNumber, 20).replace(/[^0-9]/g, ''),
+    grievanceOfficerName: sanitizePlainText(parsed.data.grievanceOfficerName, 80),
+    gstin: sanitizePlainText(parsed.data.gstin, 24),
+  };
+
   db.prepare(
     `INSERT INTO settings (key, value_json, updated_at) VALUES ('dealer_profile', ?, ?)
      ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
-  ).run(JSON.stringify(parsed.data), new Date().toISOString());
+  ).run(JSON.stringify(cleanDealer), new Date().toISOString());
 
   writeAuditLog({
     actorId: req.authUser!.id,
@@ -185,7 +206,7 @@ adminRouter.put('/admin/settings', requireRole('SUPER_ADMIN'), (req, res) => {
     ipAddress: getClientIp(req),
   });
 
-  res.json({ok: true, dealer: parsed.data});
+  res.json({ok: true, dealer: cleanDealer});
 });
 
 // ---------------------------------------------------------------------------

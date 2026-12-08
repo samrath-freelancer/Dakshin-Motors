@@ -4,13 +4,17 @@ import {
   GitCompareArrows,
   Globe,
   Heart,
+  Mail,
   MapPin,
+  Menu,
   Moon,
+  Phone,
   Search,
   ShieldCheck,
   SlidersHorizontal,
   Sun,
   User,
+  X,
 } from 'lucide-react';
 import React, {useEffect, useMemo, useState} from 'react';
 import {AdminConsoleView} from './components/AdminConsoleView.tsx';
@@ -80,7 +84,8 @@ export default function App() {
     }
   });
 
-  // UI Feedback & DPDP Consent
+  // UI Feedback, Mobile Menu & DPDP Consent
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [toast, setToast] = useState<{msg: string; tone: 'ok' | 'err'} | null>(null);
   const [consentChoice, setConsentChoice] = useState<string | null>(() => localStorage.getItem('dm_dpdp_consent'));
 
@@ -99,7 +104,10 @@ export default function App() {
   }, [dealer.accentColor]);
 
   useEffect(() => {
-    const onPop = () => setPath(window.location.pathname + window.location.search);
+    const onPop = () => {
+      setPath(window.location.pathname + window.location.search);
+      setMobileMenuOpen(false);
+    };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
@@ -107,6 +115,7 @@ export default function App() {
   const navigate = (nextPath: string) => {
     window.history.pushState({}, '', nextPath);
     setPath(nextPath);
+    setMobileMenuOpen(false);
     window.scrollTo({top: 0, behavior: 'smooth'});
   };
 
@@ -175,15 +184,18 @@ export default function App() {
       navigate('/account');
       return;
     }
+    const prev = new Set(savedIds);
     const next = new Set(savedIds);
-    if (next.has(vehicleId)) {
-      next.delete(vehicleId);
-      setSavedIds(next);
-      await apiFetch(`/api/v1/wishlist/${vehicleId}`, {method: 'DELETE'});
-    } else {
-      next.add(vehicleId);
-      setSavedIds(next);
-      await apiFetch(`/api/v1/wishlist/${vehicleId}`, {method: 'POST'});
+    const removing = next.has(vehicleId);
+    if (removing) next.delete(vehicleId);
+    else next.add(vehicleId);
+    setSavedIds(next);
+    try {
+      await apiFetch(`/api/v1/wishlist/${vehicleId}`, {method: removing ? 'DELETE' : 'POST'});
+      notify(removing ? 'Removed from wishlist' : 'Saved to wishlist', 'ok');
+    } catch (err) {
+      setSavedIds(prev);
+      notify(err instanceof Error ? err.message : 'Unable to update wishlist', 'err');
     }
   };
 
@@ -193,24 +205,83 @@ export default function App() {
       navigate('/account');
       return;
     }
+    const prev = new Set(compareIds);
     const next = new Set(compareIds);
-    if (next.has(vehicleId)) {
-      next.delete(vehicleId);
-      setCompareIds(next);
-      await apiFetch(`/api/v1/compare/${vehicleId}`, {method: 'DELETE'});
-    } else {
-      if (next.size >= 3) {
-        notify('You can compare up to 3 motorcycles at a time.', 'err');
-        return;
-      }
-      next.add(vehicleId);
-      setCompareIds(next);
-      await apiFetch(`/api/v1/compare/${vehicleId}`, {method: 'POST'});
-      notify('Added to Compare list', 'ok');
+    const removing = next.has(vehicleId);
+    if (!removing && next.size >= 3) {
+      notify('You can compare up to 3 motorcycles at a time.', 'err');
+      return;
+    }
+    if (removing) next.delete(vehicleId);
+    else next.add(vehicleId);
+    setCompareIds(next);
+    try {
+      await apiFetch(`/api/v1/compare/${vehicleId}`, {method: removing ? 'DELETE' : 'POST'});
+      notify(removing ? 'Removed from Compare list' : 'Added to Compare list', 'ok');
+    } catch (err) {
+      setCompareIds(prev);
+      notify(err instanceof Error ? err.message : 'Unable to update comparison list', 'err');
     }
   };
 
-  const pathname = path.split('?')[0];
+  const pathname = path.split('?')[0] || '/';
+  const isVehicleDetailRoute = pathname.startsWith('/bikes/') && pathname.length > '/bikes/'.length;
+  const knownRoutes = new Set(['/', '/inventory', '/compare', '/sell', '/account', '/admin', '/privacy', '/terms']);
+  const isKnownRoute = knownRoutes.has(pathname) || isVehicleDetailRoute;
+
+  useEffect(() => {
+    const routeMeta: Record<string, {title: string; desc: string}> = {
+      '/': {
+        title: `${dealer.businessName} — Pre-Owned Motorcycles & Scooters`,
+        desc: `${dealer.businessName}: Inspected pre-owned motorcycles and scooters across India with 360° walk-around views, promo reels, and transparent pricing.`,
+      },
+      '/inventory': {
+        title: `Pre-Owned Motorcycle & Scooter Inventory | ${dealer.businessName}`,
+        desc: `Browse 36-point inspected used motorcycles and electric scooters across Bengaluru, Chennai, and Pune with transparent INR pricing and EMI estimates.`,
+      },
+      '/sell': {
+        title: `Sell or Trade-In Your Motorcycle | ${dealer.businessName}`,
+        desc: `Request an instant valuation quote and doorstep inspection for your pre-owned motorcycle or scooter with fast bank payout and RC transfer.`,
+      },
+      '/compare': {
+        title: `Compare Motorcycles Side by Side | ${dealer.businessName}`,
+        desc: `Compare asking price, odometer, ownership history, insurance, and condition grades for up to 3 pre-owned two-wheelers.`,
+      },
+      '/account': {
+        title: `Buyer Account & Wishlist | ${dealer.businessName}`,
+        desc: `Manage saved bikes, enquiries, test-ride bookings, two-factor authentication, and DPDP privacy controls.`,
+      },
+      '/admin': {
+        title: `Dealer Operations Console | ${dealer.businessName}`,
+        desc: `Dealership inventory, 360° media uploads, promo video generation, leads CRM, and audit logs.`,
+      },
+      '/privacy': {
+        title: `Privacy Policy & DPDP Act 2023 | ${dealer.businessName}`,
+        desc: `Learn how ${dealer.businessName} safeguards your personal contact data under India's Digital Personal Data Protection Act, 2023.`,
+      },
+      '/terms': {
+        title: `Terms of Inspection & Sale | ${dealer.businessName}`,
+        desc: `Review inspection standards, showroom reservation policies, and transparent pricing terms at ${dealer.businessName}.`,
+      },
+    };
+    const meta = !isKnownRoute
+      ? {
+          title: `Page Not Found (404) | ${dealer.businessName}`,
+          desc: `The page you requested could not be found on ${dealer.businessName}.`,
+        }
+      : routeMeta[pathname];
+
+    if (meta) {
+      document.title = meta.title;
+      const setMetaTag = (selector: string, content: string) => {
+        const el = document.querySelector(selector);
+        if (el) el.setAttribute('content', content);
+      };
+      setMetaTag('meta[name="description"]', meta.desc);
+      setMetaTag('meta[property="og:title"]', meta.title);
+      setMetaTag('meta[property="og:description"]', meta.desc);
+    }
+  }, [pathname, isKnownRoute, dealer.businessName]);
   const liveVehicles = useMemo(() => vehicles.filter((v) => v.status === 'Live' || v.status === 'Reserved'), [vehicles]);
   const soldVehicles = useMemo(() => vehicles.filter((v) => v.status === 'Sold'), [vehicles]);
   const brands = useMemo(() => Array.from(new Set(liveVehicles.map((v) => v.brand))).sort(), [liveVehicles]);
@@ -238,17 +309,20 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FAFAF8] text-neutral-900 dark:bg-[#0B0D10] dark:text-neutral-100">
-      {/* Strict 3-Zone Top Navigation Bar */}
-      <header className="sticky top-0 z-40 h-16 bg-[#FAFAF8]/95 dark:bg-[#0B0D10]/95 backdrop-blur-md border-b border-neutral-200 dark:border-neutral-800">
-        <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-8">
-          {/* Zone 1: Single text element wordmark */}
-          <button
-            type="button"
-            onClick={() => navigate('/')}
-            className="font-display text-lg font-bold tracking-tight text-neutral-900 dark:text-neutral-100 whitespace-nowrap shrink-0"
+      {/* Strict 3-Zone Top Navigation Bar + Mobile Drawer */}
+      <header className="sticky top-0 z-40 bg-[#FAFAF8]/95 dark:bg-[#0B0D10]/95 backdrop-blur-md border-b border-neutral-200 dark:border-neutral-800">
+        <div className="max-w-7xl mx-auto h-16 px-4 sm:px-6 flex items-center justify-between gap-4 sm:gap-8">
+          {/* Zone 1: Clickable brand wordmark */}
+          <a
+            href="/"
+            onClick={(e) => {
+              e.preventDefault();
+              navigate('/');
+            }}
+            className="font-display text-lg font-bold tracking-tight text-neutral-900 dark:text-neutral-100 hover:text-[#C84B16] transition-colors whitespace-nowrap shrink-0"
           >
             {dealer.businessName}
-          </button>
+          </a>
 
           {/* Zone 2: 5 concise single-line text nav links */}
           <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-neutral-600 dark:text-neutral-400">
@@ -289,17 +363,89 @@ export default function App() {
             </button>
           </nav>
 
-          {/* Zone 3: 1 primary action */}
-          <div className="shrink-0">
+          {/* Zone 3: Primary action + Mobile Menu toggle */}
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => navigate(isStaffOrAdmin ? '/admin' : user ? '/account' : '/admin')}
-              className="px-4 py-2 rounded-lg bg-[#C84B16] hover:bg-[#AD3E10] text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+              className="px-3.5 sm:px-4 py-2 rounded-lg bg-[#C84B16] hover:bg-[#AD3E10] text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
             >
               {isStaffOrAdmin ? 'Dealer Console' : user ? user.name.split(' ')[0] : needsAdminBootstrap ? 'Claim Admin' : 'Sign In'}
             </button>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              aria-expanded={mobileMenuOpen}
+              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              className="md:hidden p-2 rounded-lg border border-neutral-200 dark:border-neutral-800 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+            >
+              {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
           </div>
         </div>
+
+        {/* Accessible Mobile Slide-Down Drawer */}
+        {mobileMenuOpen && (
+          <div className="md:hidden border-t border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#13161B] px-4 py-4 space-y-4">
+            <nav className="grid grid-cols-2 gap-2 text-sm font-medium">
+              {[
+                {label: t(locale, 'nav_showroom'), target: '/'},
+                {label: t(locale, 'nav_inventory'), target: '/inventory'},
+                {label: t(locale, 'nav_sell'), target: '/sell'},
+                {label: `${t(locale, 'nav_compare')} (${compareIds.size})`, target: '/compare'},
+                {label: t(locale, 'nav_account'), target: '/account'},
+                {label: isStaffOrAdmin ? 'Dealer Console' : 'Staff Sign In', target: '/admin'},
+                {label: 'Privacy & DPDP', target: '/privacy'},
+                {label: 'Terms of Sale', target: '/terms'},
+              ].map((item) => (
+                <button
+                  key={item.target}
+                  type="button"
+                  onClick={() => navigate(item.target)}
+                  className={`px-3 py-2.5 rounded-lg text-left border transition-colors ${
+                    pathname === item.target
+                      ? 'border-[#C84B16] bg-[#C84B16]/10 text-[#C84B16] font-semibold'
+                      : 'border-neutral-200 dark:border-neutral-800 text-neutral-700 dark:text-neutral-300'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </nav>
+            <div className="pt-3 border-t border-neutral-200 dark:border-neutral-800 flex flex-wrap items-center justify-between gap-3 text-xs text-neutral-600 dark:text-neutral-400">
+              <div className="flex flex-wrap items-center gap-3">
+                <a href={`tel:${dealer.phone.replace(/\s+/g, '')}`} className="inline-flex items-center gap-1 hover:text-[#C84B16]">
+                  <Phone className="w-3.5 h-3.5" />
+                  {dealer.phone}
+                </a>
+                <a href={`mailto:${dealer.email}`} className="inline-flex items-center gap-1 hover:text-[#C84B16]">
+                  <Mail className="w-3.5 h-3.5" />
+                  {dealer.email}
+                </a>
+              </div>
+              <div className="flex items-center gap-2">
+                <select
+                  aria-label="Mobile language selector"
+                  value={locale}
+                  onChange={(e) => setLocale(e.target.value as Locale)}
+                  className="px-2 py-1 rounded border border-neutral-200 dark:border-neutral-700 bg-transparent"
+                >
+                  <option value="en">EN</option>
+                  <option value="hi">हिन्दी</option>
+                  <option value="ta">தமிழ்</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={() => setDark((d) => !d)}
+                  aria-label="Toggle theme"
+                  className="p-1.5 rounded border border-neutral-200 dark:border-neutral-700"
+                >
+                  {dark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </header>
 
       {/* Main Viewport */}
@@ -486,19 +632,28 @@ export default function App() {
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
                     {branches.map((br) => (
-                      <a
+                      <div
                         key={br.id}
-                        href={`https://maps.google.com/?q=${br.lat},${br.lng}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#13161B] p-3.5 hover:border-[#C84B16] transition-colors"
+                        className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#13161B] p-3.5 space-y-1.5"
                       >
-                        <div className="flex items-center gap-1.5 text-xs font-semibold">
+                        <a
+                          href={`https://maps.google.com/?q=${br.lat},${br.lng}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 text-xs font-semibold hover:text-[#C84B16] transition-colors"
+                        >
                           <MapPin className="w-3.5 h-3.5 text-[#C84B16]" />
                           {br.city}
-                        </div>
-                        <p className="mt-1 text-[11px] text-neutral-500 line-clamp-2">{br.address}</p>
-                      </a>
+                        </a>
+                        <p className="text-[11px] text-neutral-500 line-clamp-2">{br.address}</p>
+                        <a
+                          href={`tel:${br.phone.replace(/\s+/g, '')}`}
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-[#C84B16] hover:underline"
+                        >
+                          <Phone className="w-3 h-3" />
+                          {br.phone}
+                        </a>
+                      </div>
                     ))}
                   </div>
                 </div>
@@ -660,7 +815,7 @@ export default function App() {
         )}
 
         {/* VEHICLE DETAIL PAGE */}
-        {pathname.startsWith('/bikes/') && (
+        {isVehicleDetailRoute && (
           <VehicleDetailView
             slug={pathname.replace('/bikes/', '')}
             user={user}
@@ -756,8 +911,16 @@ export default function App() {
                 Phone numbers and addresses are encrypted at rest with AES-256-GCM. We never store Aadhaar/PAN numbers, debit/credit card details, or bank credentials in our database.
               </p>
               <h2 className="font-semibold pt-2">Grievance Officer Contact</h2>
-              <p className="text-xs text-neutral-600 dark:text-neutral-400">
-                {dealer.grievanceOfficerName} · {dealer.grievanceOfficerEmail} · {dealer.phone}
+              <p className="text-xs text-neutral-600 dark:text-neutral-400 flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span>{dealer.grievanceOfficerName}</span>
+                <span aria-hidden="true">·</span>
+                <a href={`mailto:${dealer.grievanceOfficerEmail}`} className="text-[#C84B16] hover:underline">
+                  {dealer.grievanceOfficerEmail}
+                </a>
+                <span aria-hidden="true">·</span>
+                <a href={`tel:${dealer.phone.replace(/\s+/g, '')}`} className="text-[#C84B16] hover:underline">
+                  {dealer.phone}
+                </a>
               </p>
             </div>
           </div>
@@ -771,21 +934,86 @@ export default function App() {
             </p>
           </div>
         )}
+
+        {/* CUSTOM 404 PAGE */}
+        {!isKnownRoute && (
+          <div className="max-w-2xl mx-auto px-4 sm:px-6 py-20 text-center space-y-5">
+            <div className="font-mono-tabular text-xs font-semibold uppercase tracking-widest text-[#C84B16]">
+              Error 404
+            </div>
+            <h1 className="text-3xl sm:text-4xl font-bold tracking-tight">We couldn&apos;t find that page</h1>
+            <p className="text-sm text-neutral-600 dark:text-neutral-400 max-w-md mx-auto">
+              The motorcycle listing or showroom page at <span className="font-mono-tabular">{pathname}</span> may have moved or sold out.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => navigate('/')}
+                className="px-5 py-2.5 rounded-lg bg-[#C84B16] hover:bg-[#AD3E10] text-white text-sm font-semibold"
+              >
+                Back to Showroom
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/inventory')}
+                className="px-5 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 text-sm font-semibold hover:bg-neutral-100 dark:hover:bg-neutral-800"
+              >
+                Browse Inventory
+              </button>
+            </div>
+          </div>
+        )}
       </main>
 
-      {/* Footer with Theme Toggle, Language Switcher, PWA Install, and Privacy Links */}
+      {/* Footer with Clickable Contacts, Dynamic Copyright Year, Nav Links, Theme & Language */}
       <footer className="border-t border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#0B0D10] py-8 pb-24 md:pb-8">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 flex flex-wrap items-center justify-between gap-6 text-xs text-neutral-500">
-          <div className="space-y-1">
-            <div className="font-semibold text-neutral-900 dark:text-neutral-100">
-              {dealer.businessName} · {dealer.tagline}
-            </div>
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6 text-xs text-neutral-500">
+          <div className="space-y-1.5">
             <div>
-              {dealer.phone} · {dealer.email} · Grievance Officer: {dealer.grievanceOfficerEmail}
+              <a
+                href="/"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate('/');
+                }}
+                className="font-semibold text-neutral-900 dark:text-neutral-100 hover:text-[#C84B16] transition-colors"
+              >
+                {dealer.businessName}
+              </a>
+              {' · '}
+              <span>{dealer.tagline}</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <a href={`tel:${dealer.phone.replace(/\s+/g, '')}`} className="hover:text-neutral-900 dark:hover:text-neutral-200 hover:underline">
+                {dealer.phone}
+              </a>
+              <span aria-hidden="true">·</span>
+              <a href={`mailto:${dealer.email}`} className="hover:text-neutral-900 dark:hover:text-neutral-200 hover:underline">
+                {dealer.email}
+              </a>
+              <span aria-hidden="true">·</span>
+              <span>
+                Grievance Officer:{' '}
+                <a href={`mailto:${dealer.grievanceOfficerEmail}`} className="hover:text-neutral-900 dark:hover:text-neutral-200 hover:underline">
+                  {dealer.grievanceOfficerEmail}
+                </a>
+              </span>
+            </div>
+            <div className="text-[11px] text-neutral-400">
+              © {new Date().getFullYear()} {dealer.businessName}. All rights reserved.
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <button type="button" onClick={() => navigate('/')} className="hover:underline">
+              {t(locale, 'nav_showroom')}
+            </button>
+            <button type="button" onClick={() => navigate('/inventory')} className="hover:underline">
+              {t(locale, 'nav_inventory')}
+            </button>
+            <button type="button" onClick={() => navigate('/sell')} className="hover:underline">
+              {t(locale, 'nav_sell')}
+            </button>
             <button type="button" onClick={() => navigate('/privacy')} className="hover:underline">
               Privacy &amp; DPDP
             </button>
@@ -893,7 +1121,7 @@ export default function App() {
       {toast && (
         <div
           role="status"
-          className={`fixed top-20 right-4 z-50 rounded-lg px-4 py-2.5 text-xs font-medium shadow-lg flex items-center gap-2 ${
+          className={`fixed top-20 left-4 right-4 sm:left-auto sm:max-w-md z-50 rounded-lg px-4 py-2.5 text-xs font-medium shadow-lg flex items-center gap-2 ${
             toast.tone === 'err' ? 'bg-red-700 text-white' : 'bg-neutral-900 dark:bg-white text-white dark:text-neutral-900'
           }`}
         >

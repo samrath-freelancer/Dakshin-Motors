@@ -485,6 +485,11 @@ authRouter.post('/verify-email/send', requireAuth, async (req, res) => {
 });
 
 authRouter.post('/verify-email/confirm', requireAuth, (req, res) => {
+  const rl = checkRateLimit(`otp-confirm:${req.authUser!.id}`, 10, 15 * 60 * 1000);
+  if (!rl.allowed) {
+    res.status(429).json({error: `Too many verification attempts. Retry in ${rl.retryAfterSec}s.`});
+    return;
+  }
   const code = String(req.body?.code || '').trim();
   if (!/^\d{6}$/.test(code)) {
     res.status(400).json({error: 'Enter the 6-digit verification code'});
@@ -626,6 +631,11 @@ authRouter.post('/password-reset/confirm', async (req, res) => {
 // TOTP MFA Setup & Verification
 // ---------------------------------------------------------------------------
 authRouter.post('/mfa/setup', requireAuth, async (req, res) => {
+  const rl = checkRateLimit(`mfa-setup:${req.authUser!.id}`, 10, 15 * 60 * 1000);
+  if (!rl.allowed) {
+    res.status(429).json({error: `Too many MFA setup attempts. Retry in ${rl.retryAfterSec}s.`});
+    return;
+  }
   const secret = generateTotpSecret();
   const backupCodes = generateBackupCodes(8);
   const now = new Date().toISOString();
@@ -650,6 +660,11 @@ authRouter.post('/mfa/setup', requireAuth, async (req, res) => {
 });
 
 authRouter.post('/mfa/verify', requireAuth, (req, res) => {
+  const rl = checkRateLimit(`mfa-verify:${req.authUser!.id}`, 10, 15 * 60 * 1000);
+  if (!rl.allowed) {
+    res.status(429).json({error: `Too many 2FA verification attempts. Retry in ${rl.retryAfterSec}s.`});
+    return;
+  }
   const code = String(req.body?.code || '').trim();
   const row = db.prepare(`SELECT secret_enc FROM mfa_secrets WHERE user_id = ?`).get(req.authUser!.id) as
     | {secret_enc: string}
