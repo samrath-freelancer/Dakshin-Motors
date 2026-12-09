@@ -151,14 +151,24 @@ export default function App() {
     }
   };
 
-  const loadVehicles = async () => {
+  const loadVehicles = async (attempt = 0): Promise<void> => {
     setLoadingVehicles(true);
     try {
       const res = await apiFetch<{items: Vehicle[]}>('/api/v1/vehicles?pageSize=40');
       setVehicles(res.items);
-    } finally {
-      setLoadingVehicles(false);
+      // The API can be briefly unavailable or still seeding during a cold start /
+      // restart. Retry instead of showing an empty catalogue.
+      if (res.items.length === 0 && attempt < 6) {
+        window.setTimeout(() => void loadVehicles(attempt + 1), 1500 + attempt * 1000);
+        return;
+      }
+    } catch {
+      if (attempt < 6) {
+        window.setTimeout(() => void loadVehicles(attempt + 1), 1500 + attempt * 1500);
+        return;
+      }
     }
+    setLoadingVehicles(false);
   };
 
   useEffect(() => {

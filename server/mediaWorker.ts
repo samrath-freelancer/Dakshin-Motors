@@ -572,6 +572,8 @@ export class FFmpegVideoProvider implements VideoProvider {
           '8:a',
           '-c:v',
           'libx264',
+          '-threads',
+          '1',
           '-preset',
           'ultrafast',
           '-crf',
@@ -623,6 +625,8 @@ export class FFmpegVideoProvider implements VideoProvider {
           '8:a',
           '-c:v',
           'libx264',
+          '-threads',
+          '1',
           '-preset',
           'ultrafast',
           '-crf',
@@ -685,6 +689,45 @@ export class FFmpegVideoProvider implements VideoProvider {
 const activeVideoProvider: VideoProvider = new FFmpegVideoProvider();
 const inFlightJobs = new Set<string>();
 
+// FFmpeg renders 720p x264 from several source images. On small containers
+// (Render free = 512 MB) that can trigger the OOM killer and take the whole
+// service down, so refuse the job instead of crashing.
+const MIN_VIDEO_MEMORY_MB = Number(process.env.MIN_VIDEO_MEMORY_MB || 700);
+
+function constrainedMemoryMb(): number | null {
+  try {
+    const constrained = process.constrainedMemory?.();
+    if (typeof constrained === 'number' && constrained > 0) {
+      return Math.round(constrained / (1024 * 1024));
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+// Run one encode at a time: concurrent FFmpeg jobs multiply memory use.
+const videoQueue: string[] = [];
+let videoQueueRunning = false;
+
+async function drainVideoQueue(): Promise<void> {
+  if (videoQueueRunning) return;
+  videoQueueRunning = true;
+  try {
+    while (videoQueue.length > 0) {
+      const next = videoQueue.shift()!;
+      await runVideoJobWithRetry(next);
+    }
+  } finally {
+    videoQueueRunning = false;
+  }
+}
+
+function scheduleVideoJob(jobId: string): void {
+  if (!videoQueue.includes(jobId)) videoQueue.push(jobId);
+  void drainVideoQueue();
+}
+
 export async function enqueueVideoGeneration(opts: {
   vehicleId: string;
   templateStyle: VideoTemplateStyle;
@@ -718,7 +761,7 @@ export async function enqueueVideoGeneration(opts: {
 
   // Run async in background worker loop with retries & backoff
   setTimeout(() => {
-    void runVideoJobWithRetry(jobId);
+    scheduleVideoJob(jobId);
   }, 50);
 
   return jobId;
@@ -739,6 +782,20 @@ export async function runVideoJobWithRetry(jobId: string): Promise<void> {
         }
       | undefined;
     if (!job) return;
+
+    const memoryMb = constrainedMemoryMb();
+    if (memoryMb !== null && memoryMb < MIN_VIDEO_MEMORY_MB) {
+      const message =
+        `Video rendering needs more than the ${memoryMb} MB available on this instance. ` +
+        `Run the service on a larger plan (or set SEED_VIDEO/trigger it elsewhere) to generate promo videos.`;
+      logger.warn({jobId, memoryMb, min: MIN_VIDEO_MEMORY_MB}, 'Skipping video job: insufficient memory');
+      db.prepare(`UPDATE video_jobs SET status = 'Failed', error_message = ?, updated_at = ? WHERE id = ?`).run(
+        message,
+        new Date().toISOString(),
+        jobId
+      );
+      return;
+    }
 
     const vehicle = db.prepare(`SELECT * FROM vehicles WHERE id = ?`).get(job.vehicle_id) as
       | {
@@ -851,7 +908,7 @@ export async function runVideoJobWithRetry(jobId: string): Promise<void> {
         new Date().toISOString(),
         jobId
       );
-      setTimeout(() => void runVideoJobWithRetry(jobId), attempts * 3000);
+      setTimeout(() => scheduleVideoJob(jobId), attempts * 3000);
     } else {
       db.prepare(`UPDATE video_jobs SET status = 'Failed', error_message = ?, updated_at = ? WHERE id = ?`).run(
         message,

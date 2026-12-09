@@ -34,3 +34,9 @@ services:
         sync: false
       - key: SEED_ADMIN_PASSWORD
         sync: false
+      # Do not render promo videos during boot on small instances (OOM risk).
+      - key: SEED_VIDEO
+        value: "false"
+      # Refuse FFmpeg jobs below this memory (MB) instead of risking an OOM kill.
+      - key: MIN_VIDEO_MEMORY_MB
+        value: "700"

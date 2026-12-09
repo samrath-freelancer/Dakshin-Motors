@@ -15,7 +15,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import React, {useEffect, useState} from 'react';
-import {apiFetch} from '../lib/api.ts';
+import {ApiError, apiFetch} from '../lib/api.ts';
 import {calculateMonthlyEmi, formatINR, formatKm, formatOwners} from '../lib/format.ts';
 import type {
   AuthUser,
@@ -65,6 +65,9 @@ export const VehicleDetailView: React.FC<Props> = ({
   const isStaffOrAdmin = Boolean(user && ['SUPER_ADMIN', 'STAFF'].includes(user.role));
   const [loading, setLoading] = useState(true);
   const [vehicle, setVehicle] = useState<Vehicle | null>(null);
+  const [notFound, setNotFound] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
   const [branch, setBranch] = useState<Branch | null>(null);
   const [images, setImages] = useState<VehicleImageItem[]>([]);
   const [spin, setSpin] = useState<SpinData | null>(null);
@@ -91,44 +94,66 @@ export const VehicleDetailView: React.FC<Props> = ({
 
   useEffect(() => {
     let active = true;
+    let retryTimer: number | undefined;
     setLoading(true);
-    apiFetch<{
-      vehicle: Vehicle;
-      branch: Branch | null;
-      images: VehicleImageItem[];
-      spin: SpinData;
-      videoAsset: VideoAsset | null;
-      videoJob: VideoJob | null;
-      similar: Vehicle[];
-    }>(`/api/v1/vehicles/${encodeURIComponent(slug)}`)
-      .then((res) => {
-        if (!active) return;
-        setVehicle(res.vehicle);
-        setBranch(res.branch);
-        setImages(res.images);
-        setSpin(res.spin);
-        setVideoAsset(res.videoAsset);
-        setVideoJob(res.videoJob);
-        setSimilar(res.similar);
-        setMediaTab(res.spin?.mode === 'SPIN_360' ? 'spin' : res.videoAsset ? 'video' : 'gallery');
-        setMessage(`Hi ${dealer.businessName}, I'm interested in the ${res.vehicle.year} ${res.vehicle.brand} ${res.vehicle.model}.`);
-        const pdpTitle = `${res.vehicle.year} ${res.vehicle.brand} ${res.vehicle.model} — ${dealer.businessName}`;
-        const pdpDesc = `${res.vehicle.year} ${res.vehicle.brand} ${res.vehicle.model} (${res.vehicle.variant}) · ${formatKm(res.vehicle.kmDriven)} · ${formatINR(res.vehicle.askingPrice)} in ${res.vehicle.locationCity}.`;
-        document.title = pdpTitle;
-        document.querySelector('meta[name="description"]')?.setAttribute('content', pdpDesc);
-        document.querySelector('meta[property="og:title"]')?.setAttribute('content', pdpTitle);
-        document.querySelector('meta[property="og:description"]')?.setAttribute('content', pdpDesc);
-      })
-      .catch((err) => {
-        if (active) onNotify(err instanceof Error ? err.message : 'Unable to load vehicle', 'err');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+    setNotFound(false);
+    setLoadError(null);
+    setVehicle(null);
+
+    const load = (attempt: number) => {
+      apiFetch<{
+        vehicle: Vehicle;
+        branch: Branch | null;
+        images: VehicleImageItem[];
+        spin: SpinData;
+        videoAsset: VideoAsset | null;
+        videoJob: VideoJob | null;
+        similar: Vehicle[];
+      }>(`/api/v1/vehicles/${encodeURIComponent(slug)}`)
+        .then((res) => {
+          if (!active) return;
+          setVehicle(res.vehicle);
+          setBranch(res.branch);
+          setImages(res.images);
+          setSpin(res.spin);
+          setVideoAsset(res.videoAsset);
+          setVideoJob(res.videoJob);
+          setSimilar(res.similar);
+          setMediaTab(res.spin?.mode === 'SPIN_360' ? 'spin' : res.videoAsset ? 'video' : 'gallery');
+          setMessage(`Hi ${dealer.businessName}, I'm interested in the ${res.vehicle.year} ${res.vehicle.brand} ${res.vehicle.model}.`);
+          const pdpTitle = `${res.vehicle.year} ${res.vehicle.brand} ${res.vehicle.model} — ${dealer.businessName}`;
+          const pdpDesc = `${res.vehicle.year} ${res.vehicle.brand} ${res.vehicle.model} (${res.vehicle.variant}) · ${formatKm(res.vehicle.kmDriven)} · ${formatINR(res.vehicle.askingPrice)} in ${res.vehicle.locationCity}.`;
+          document.title = pdpTitle;
+          document.querySelector('meta[name="description"]')?.setAttribute('content', pdpDesc);
+          document.querySelector('meta[property="og:title"]')?.setAttribute('content', pdpTitle);
+          document.querySelector('meta[property="og:description"]')?.setAttribute('content', pdpDesc);
+          setLoading(false);
+        })
+        .catch((err) => {
+          if (!active) return;
+          const status = err instanceof ApiError ? err.status : 0;
+          if (status === 404) {
+            setNotFound(true);
+            setLoading(false);
+            return;
+          }
+          // Cold starts/restarts surface as 5xx or network errors. Retry before
+          // declaring the vehicle missing.
+          if (attempt < 3) {
+            retryTimer = window.setTimeout(() => load(attempt + 1), 1500 * (attempt + 1));
+            return;
+          }
+          setLoadError(err instanceof Error ? err.message : 'Unable to load this vehicle right now.');
+          setLoading(false);
+        });
+    };
+
+    load(0);
     return () => {
       active = false;
+      if (retryTimer) window.clearTimeout(retryTimer);
     };
-  }, [slug]);
+  }, [slug, reloadKey]);
 
   const trackEvent = (eventType: 'video_play' | 'spin_interact' | 'whatsapp_click' | 'emi_calculate') => {
     if (!vehicle) return;
@@ -150,13 +175,41 @@ export const VehicleDetailView: React.FC<Props> = ({
     );
   }
 
-  if (!vehicle) {
+  if (notFound) {
     return (
       <div className="max-w-3xl mx-auto px-4 py-16 text-center space-y-4">
         <p className="text-lg font-semibold">Vehicle not found</p>
+        <p className="text-sm text-neutral-500">This listing may have been sold or removed.</p>
         <button type="button" onClick={onBack} className="px-4 py-2 rounded-lg bg-[#C84B16] text-white text-sm font-medium">
           Return to Inventory
         </button>
+      </div>
+    );
+  }
+
+  if (!vehicle) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 py-16 text-center space-y-4">
+        <p className="text-lg font-semibold">We couldn't load this vehicle</p>
+        <p className="text-sm text-neutral-500">
+          {loadError || 'The service is temporarily unavailable. This usually resolves in a few seconds.'}
+        </p>
+        <div className="flex flex-wrap gap-2 justify-center">
+          <button
+            type="button"
+            onClick={() => setReloadKey((k) => k + 1)}
+            className="px-4 py-2 rounded-lg bg-[#C84B16] text-white text-sm font-medium"
+          >
+            Try again
+          </button>
+          <button
+            type="button"
+            onClick={onBack}
+            className="px-4 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 text-sm font-medium"
+          >
+            Return to Inventory
+          </button>
+        </div>
       </div>
     );
   }

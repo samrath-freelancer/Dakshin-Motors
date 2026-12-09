@@ -110,6 +110,29 @@ async function createDerivedStudioImage(
   return baseUrl;
 }
 
+async function seedDefaultAdmin(now: string): Promise<void> {
+  // Seed demo Super Admin user if none exists.
+  // Override the defaults on public deployments via SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD.
+  const adminCount = (
+    db.prepare(`SELECT COUNT(*) as c FROM users WHERE role = 'SUPER_ADMIN' AND deleted_at IS NULL`).get() as {c: number}
+  ).c;
+  if (adminCount > 0 || process.env.SEED_ADMIN === 'false') return;
+
+  const adminId = 'user-admin-default';
+  const adminEmail = (process.env.SEED_ADMIN_EMAIL || 'admin@dakshinmotors.in').trim().toLowerCase();
+  const adminPassword = process.env.SEED_ADMIN_PASSWORD || 'DakshinAdmin2026!';
+  if (!process.env.SEED_ADMIN_PASSWORD && process.env.NODE_ENV === 'production') {
+    logger.warn(
+      'Seeding Super Admin with the DEFAULT demo password. Set SEED_ADMIN_PASSWORD (and SEED_ADMIN_EMAIL) and rotate it after first login.'
+    );
+  }
+  const adminPassHash = await hashPassword(adminPassword);
+  db.prepare(
+    `INSERT INTO users (id, email, name, phone_enc, role, password_hash, email_verified, phone_verified, mfa_enabled, created_at, updated_at)
+     VALUES (?, ?, 'Showroom Admin', ?, 'SUPER_ADMIN', ?, 1, 1, 0, ?, ?)`
+  ).run(adminId, adminEmail, encryptField('+91 98450 24680'), adminPassHash, now, now);
+}
+
 export async function ensureSeedData(): Promise<void> {
   const now = new Date().toISOString();
 
@@ -183,6 +206,10 @@ export async function ensureSeedData(): Promise<void> {
     insertTrack.run('track-pulse', 'Urban Throttle Pulse', 'Bold', 24, 0, now);
     insertTrack.run('track-silent', 'Silent Safe (No Audio Track)', 'Neutral', 24, 1, now);
   }
+
+  // Seed the admin account early so login works even if later catalogue/media
+  // seeding is slow or fails on a low-memory instance.
+  await seedDefaultAdmin(now);
 
   // Vehicles (18 realistic Indian bikes & scooters — idempotent seeding per vehicle)
   const hadVehicles = (db.prepare(`SELECT COUNT(*) as c FROM vehicles`).get() as {c: number}).c > 0;
@@ -991,9 +1018,12 @@ export async function ensureSeedData(): Promise<void> {
     }
   }
 
-  // Enqueue 1 real FFmpeg promo video on startup for the flagship bike if not yet generated
+  // Enqueue 1 real FFmpeg promo video on startup for the flagship bike if not yet generated.
+  // Off by default: FFmpeg encoding is memory/CPU heavy and can OOM small free-tier
+  // instances. Set SEED_VIDEO=true on a machine with headroom (or trigger it from the
+  // admin console after upload).
   const hasSeedVideoJob = db.prepare(`SELECT id FROM video_jobs WHERE vehicle_id = 'veh-classic-350' LIMIT 1`).get();
-  if (!hasSeedVideoJob) {
+  if (!hasSeedVideoJob && process.env.SEED_VIDEO === 'true') {
     try {
       await enqueueVideoGeneration({
         vehicleId: 'veh-classic-350',
@@ -1006,33 +1036,7 @@ export async function ensureSeedData(): Promise<void> {
     }
   }
 
-  // Seed demo Super Admin user if none exists.
-  // Override the defaults on public deployments via SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD.
-  const adminCount = (
-    db.prepare(`SELECT COUNT(*) as c FROM users WHERE role = 'SUPER_ADMIN' AND deleted_at IS NULL`).get() as {c: number}
-  ).c;
-  if (adminCount === 0 && process.env.SEED_ADMIN !== 'false') {
-    const adminId = 'user-admin-default';
-    const adminEmail = (process.env.SEED_ADMIN_EMAIL || 'admin@dakshinmotors.in').trim().toLowerCase();
-    const adminPassword = process.env.SEED_ADMIN_PASSWORD || 'DakshinAdmin2026!';
-    if (!process.env.SEED_ADMIN_PASSWORD && process.env.NODE_ENV === 'production') {
-      logger.warn(
-        'Seeding Super Admin with the DEFAULT demo password. Set SEED_ADMIN_PASSWORD (and SEED_ADMIN_EMAIL) and rotate it after first login.'
-      );
-    }
-    const adminPassHash = await hashPassword(adminPassword);
-    db.prepare(
-      `INSERT INTO users (id, email, name, phone_enc, role, password_hash, email_verified, phone_verified, mfa_enabled, created_at, updated_at)
-       VALUES (?, ?, 'Showroom Admin', ?, 'SUPER_ADMIN', ?, 1, 1, 0, ?, ?)`
-    ).run(
-      adminId,
-      adminEmail,
-      encryptField('+91 98450 24680'),
-      adminPassHash,
-      now,
-      now
-    );
-  }
+  // Seed demo Super Admin user if none exists (handled early above).
 
   // Seed sample demo leads (test rides & trade-ins) if empty
   const testRideCount = (db.prepare(`SELECT COUNT(*) as c FROM test_rides`).get() as {c: number}).c;

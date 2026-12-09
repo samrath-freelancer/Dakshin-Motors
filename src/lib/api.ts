@@ -1,5 +1,15 @@
 let inMemoryToken: string | null = null;
 
+export class ApiError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
 export function setAuthToken(token: string | null) {
   inMemoryToken = token;
 }
@@ -36,7 +46,10 @@ export async function apiFetch<T = unknown>(url: string, options: RequestInit = 
 
   if (!res.ok) {
     const errObj = data as {error?: string; message?: string};
-    throw new Error(errObj?.error || errObj?.message || `Request failed (${res.status})`);
+    throw new ApiError(
+      errObj?.error || errObj?.message || `Request failed (${res.status})`,
+      res.status
+    );
   }
 
   return data as T;

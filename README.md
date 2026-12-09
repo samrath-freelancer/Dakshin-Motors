@@ -61,7 +61,11 @@ Push this repo to GitHub and create a **Blueprint** on [Render.com](https://rend
 
 - **`502 Bad Gateway` / health check failing** — the container is not answering on `$PORT`. The server now binds the port before seeding, and `/api/health` responds immediately. Check the service logs for a crash (most commonly a Node version that cannot execute `.ts`). The included `Dockerfile` uses `node:24-alpine`, which supports TypeScript type-stripping and `node:sqlite` out of the box.
 - **Slow first load / repeated cold starts** — Render's free plan has an ephemeral filesystem and sleeps after ~15 minutes. The demo catalogue re-seeds on each boot (fast, because media ships in the image), but user data is not durable. Attach a persistent disk (paid plan) mounted at `/app/storage`, or move to PostgreSQL + object storage for production.
-- **Emails not arriving** — without `RESEND_API_KEY` the app runs in preview mode and returns the OTP/reset token in the API response (visible in the UI). Add a verified `RESEND_API_KEY` + `EMAIL_FROM` to enable real delivery.
+- **Emails not arriving** - without `RESEND_API_KEY` the app runs in preview mode; in production the OTP/reset token is NOT returned to the browser, so configure Resend for real signup/reset emails.
+- **Repeated restarts / service dies after a minute** - the usual cause on a 512 MB instance is FFmpeg promo-video rendering. `SEED_VIDEO` is off by default in production and video jobs are refused when the container has less than `MIN_VIDEO_MEMORY_MB` (default 700 MB). Run video generation on a larger plan; the rest of the site keeps working.
+- **Stale/empty data across restarts** - the free plan wipes `storage/` on every deploy/restart, so listings and enquiries are re-seeded. This is platform behaviour, not a bug. Use a paid persistent disk (`/app/storage`) or Postgres for durable data.
+- **Cold-start 502s** - `GET /api/health` returns immediately and includes `seeded`, `seedStatus`, `seedError` and `uptimeSec` to help diagnose boot state. The included `.github/workflows/keepalive.yml` pings the service every 10 minutes so the free instance stays warm (uses ~750 instance-hours/month).
+- **Admin login fails** - the seeded account is `admin@dakshinmotors.in` / `DakshinAdmin2026!` unless you set `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` (or `SEED_ADMIN=false`). If the catalogue is empty and login fails, the previous boot aborted before seeding; restart the service and check `/api/health` for `seedStatus`/`seedError`.
 
 ## Client Handover Checklist
 

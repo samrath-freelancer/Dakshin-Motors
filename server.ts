@@ -13,6 +13,16 @@ import {vehiclesRouter} from './server/routes/vehicles.ts';
 import {checkRateLimit} from './server/security.ts';
 import {ensureSeedData} from './server/seed.ts';
 
+// Node terminates the process on an unhandled rejection, which turns any stray
+// async error (a failed email, a DB edge case) into a full-service outage. Log it
+// and keep serving instead.
+process.on('unhandledRejection', (reason) => {
+  logger.error(
+    {err: reason instanceof Error ? reason.message : String(reason), stack: reason instanceof Error ? reason.stack : undefined},
+    'Unhandled promise rejection'
+  );
+});
+
 function isAllowedOrigin(origin: string, req: express.Request): boolean {
   try {
     const parsed = new URL(origin);
@@ -42,6 +52,9 @@ export async function createApp() {
   const httpServer = http.createServer(app);
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
+
+  let seedStatus: 'pending' | 'ready' | 'failed' = 'pending';
+  let seedError: string | null = null;
 
   // Block direct access to environment files, source folders, storage DB/originals, and infra configs
   app.use((req, res, next) => {
@@ -119,29 +132,57 @@ export async function createApp() {
   app.use(attachAuth);
   app.use('/api', verifyCsrf);
 
+  // API responses are always fresh; prevents browsers/proxies caching stale JSON.
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
+
   // Serve processed public media renditions, studio assets & videos (originals directory is NEVER exposed)
   app.use('/media', express.static(STORAGE_DIRS.media, {maxAge: '7d'}));
   app.use('/videos', express.static(STORAGE_DIRS.videos, {maxAge: '7d'}));
   app.use('/src/assets', express.static(path.resolve(process.cwd(), 'src/assets'), {maxAge: '7d'}));
 
-  // Healthcheck
+  // Healthcheck (never blocks on seeding)
   app.get('/api/health', (_req, res) => {
-    res.json({status: 'ok', timestamp: new Date().toISOString()});
+    res.json({
+      status: 'ok',
+      seeded: seedStatus === 'ready',
+      seedStatus,
+      seedError,
+      uptimeSec: Math.round(process.uptime()),
+      timestamp: new Date().toISOString(),
+    });
   });
 
   // Start seeding immediately, but do NOT block the HTTP listener on it. Seed data
   // (demo inventory, media renditions) can take a while on small free-tier CPUs, and
   // Render/Caddy health checks must receive a 200 as soon as the port is open.
-  const seedReady = ensureSeedData().catch((err) => {
-    logger.error({err}, 'Seed data failed; continuing with whatever data exists');
-  });
+  const seedReady = ensureSeedData()
+    .then(() => {
+      seedStatus = 'ready';
+    })
+    .catch((err) => {
+      seedStatus = 'failed';
+      seedError = err instanceof Error ? err.message : String(err);
+      logger.error({err}, 'Seed data failed; continuing with whatever data exists');
+    });
 
   // Data/auth routes wait for the (usually fast) seed pass; /api/health stays instant.
-  app.use('/api/v1', async (_req, _res, next) => {
+  app.use('/api/v1', async (_req, res, next) => {
     try {
       await seedReady;
     } catch {
       // already logged
+    }
+    // Never serve a misleading "0 vehicles" page when initialisation actually failed.
+    if (seedStatus === 'failed') {
+      const catalogueCount = (db.prepare(`SELECT COUNT(*) as c FROM vehicles WHERE deleted_at IS NULL`).get() as {c: number}).c;
+      if (catalogueCount === 0) {
+        res.setHeader('Retry-After', '10');
+        res.status(503).json({error: 'The catalogue is still initialising. Please retry in a few seconds.'});
+        return;
+      }
     }
     next();
   });

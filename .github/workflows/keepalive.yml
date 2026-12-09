@@ -1,0 +1,34 @@
+name: Keep Render service warm
+
+# Render's free plan spins the service down after ~15 minutes of inactivity, and
+# the next request has to wait for a cold start (which can surface as a 502).
+# Pinging /api/health every 10 minutes keeps the instance warm.
+#
+# NOTE: this keeps the service running ~24/7, which uses close to the free
+# plan's 750 instance-hours per month. Delete this workflow if that matters.
+# You can also trigger it manually from the Actions tab.
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: keepalive
+  cancel-in-progress: true
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ping health endpoint
+        run: |
+          for i in 1 2 3; do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 60 https://dakshin-motors.onrender.com/api/health || true)
+            echo "attempt $i -> $code"
+            if [ "$code" = "200" ]; then exit 0; fi
+            sleep 20
+          done
+          echo "Service did not become healthy"
+          exit 1
