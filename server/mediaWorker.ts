@@ -728,6 +728,19 @@ function scheduleVideoJob(jobId: string): void {
   void drainVideoQueue();
 }
 
+// A failed video render must not leave a listing stuck in "Processing" (hidden
+// from buyers). The dealer asked to publish it, so go live without the video.
+function unstickVehicleAfterVideoFailure(vehicleId: string): void {
+  try {
+    db.prepare(`UPDATE vehicles SET status = 'Live', updated_at = ? WHERE id = ? AND status = 'Processing'`).run(
+      new Date().toISOString(),
+      vehicleId
+    );
+  } catch {
+    // non-fatal
+  }
+}
+
 export async function enqueueVideoGeneration(opts: {
   vehicleId: string;
   templateStyle: VideoTemplateStyle;
@@ -794,6 +807,7 @@ export async function runVideoJobWithRetry(jobId: string): Promise<void> {
         new Date().toISOString(),
         jobId
       );
+      unstickVehicleAfterVideoFailure(job.vehicle_id);
       return;
     }
 
@@ -915,6 +929,10 @@ export async function runVideoJobWithRetry(jobId: string): Promise<void> {
         new Date().toISOString(),
         jobId
       );
+      const failedJob = db.prepare(`SELECT vehicle_id FROM video_jobs WHERE id = ?`).get(jobId) as
+        | {vehicle_id: string}
+        | undefined;
+      if (failedJob) unstickVehicleAfterVideoFailure(failedJob.vehicle_id);
     }
   } finally {
     inFlightJobs.delete(jobId);
