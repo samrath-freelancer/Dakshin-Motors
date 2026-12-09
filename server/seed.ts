@@ -23,6 +23,14 @@ const GENERATED_ASSETS = {
   showroom: '/src/assets/images/hero_dealership_showroom_1796755071159.jpg',
 };
 
+function isReadableImage(file: string): boolean {
+  try {
+    return fs.existsSync(file) && fs.statSync(file).isFile() && fs.statSync(file).size > 0;
+  } catch {
+    return false;
+  }
+}
+
 async function createStudioGalleryAngles(
   vehicleId: string,
   srcFile: string
@@ -34,7 +42,7 @@ async function createStudioGalleryAngles(
   const frontUrl = `/media/${vehicleId}/gallery-front.webp`;
   const detailUrl = `/media/${vehicleId}/gallery-detail.webp`;
 
-  if (!fs.existsSync(srcFile)) {
+  if (!isReadableImage(srcFile)) {
     return {frontUrl: GENERATED_ASSETS.classic350, detailUrl: GENERATED_ASSETS.classic350};
   }
 
@@ -85,7 +93,7 @@ async function createDerivedStudioImage(
   if (fs.existsSync(outPath)) return publicUrl;
 
   const srcPath = path.resolve(process.cwd(), baseUrl.slice(1));
-  if (fs.existsSync(srcPath)) {
+  if (isReadableImage(srcPath)) {
     const base = await sharp(srcPath).resize(1200, 900, {fit: 'cover'}).toBuffer();
     const badgeSvg = `<svg width="1200" height="900" xmlns="http://www.w3.org/2000/svg">
       <rect x="0" y="840" width="1200" height="60" fill="#111317" fill-opacity="0.72"/>
@@ -218,7 +226,18 @@ export async function ensureSeedData(): Promise<void> {
       const coverSource = v.cover_image_url.startsWith('/src/assets/')
         ? path.resolve(process.cwd(), v.cover_image_url.slice(1))
         : path.resolve(STORAGE_DIRS.root, v.cover_image_url.slice(1));
-      const {frontUrl, detailUrl} = await createStudioGalleryAngles(v.id, coverSource);
+      let gallery: {frontUrl: string; detailUrl: string};
+      try {
+        gallery = await createStudioGalleryAngles(v.id, coverSource);
+      } catch (err) {
+        // A missing/corrupt cover must never abort the rest of the seed pass.
+        logger.warn(
+          {err: err instanceof Error ? err.message : String(err), vehicleId: v.id},
+          'Skipped gallery angle generation for vehicle'
+        );
+        gallery = {frontUrl: GENERATED_ASSETS.classic350, detailUrl: GENERATED_ASSETS.classic350};
+      }
+      const {frontUrl, detailUrl} = gallery;
       db.prepare(
         `UPDATE vehicle_images SET thumb_url = ?, medium_url = ?, large_url = ? WHERE vehicle_id = ? AND sort_order = 1`
       ).run(frontUrl, frontUrl, frontUrl, v.id);
