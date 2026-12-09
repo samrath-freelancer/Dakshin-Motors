@@ -10,7 +10,13 @@ cp .env.example .env
 npm run dev
 ```
 
-Open `http://localhost:3000`. On first launch, click **Claim Admin** in the header to create your initial Super Admin account and scan the mandatory TOTP authenticator QR code.
+Open `http://localhost:3000`.
+
+By default the first boot seeds a demo catalogue **and** a demo Super Admin:
+`admin@dakshinmotors.in` / `DakshinAdmin2026!`. Change it immediately in
+**Dealer Console → Settings**, or set `SEED_ADMIN_EMAIL` + `SEED_ADMIN_PASSWORD`
+before the first run. To use the in-app **Claim Admin** flow instead, set
+`SEED_ADMIN=false` (recommended on public deployments, together with `ADMIN_SETUP_TOKEN`).
 
 ## Environment Variables
 
@@ -23,6 +29,8 @@ Open `http://localhost:3000`. On first launch, click **Claim Admin** in the head
 | `RESEND_API_KEY` | Optional | [Resend.com](https://resend.com) → API Keys (Free: 3,000 emails/mo) | Live email verification OTPs, password resets & lead alerts |
 | `EMAIL_FROM` | Optional | Verified sender domain in Resend (e.g. `noreply@yourdomain.com`) | Sender address for transactional emails |
 | `ADMIN_SETUP_TOKEN` | Optional | Choose a one-time setup secret | Locks first-run **Claim Admin** on public deploys (disabled once claimed) |
+| `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` | Optional | Set your own values | Credentials for the demo admin seeded on first boot. Override on any public deploy. |
+| `SEED_ADMIN` | Optional | `true` / `false` | Set `false` to skip seeding an admin and use the **Claim Admin** flow. |
 | `RAZORPAY_KEY_ID` / `SECRET` | Optional | [Razorpay Dashboard](https://dashboard.razorpay.com) | Feature-flagged refundable booking token |
 
 ## Recommended Production Deployment (Free Hosting + Custom `.com`)
@@ -46,7 +54,14 @@ Push this repo to GitHub and create a **Blueprint** on [Render.com](https://rend
 - **Frontend**: React 19 + TypeScript + Tailwind CSS v4 + VitePWA (`/src`).
 - **Backend API (`/api/v1`)**: Express (`server.ts`) with Zod validation, sliding-window rate limiting, RBAC middleware, Resend emailer (`server/mailer.ts`), and OpenAPI 3.1 spec at `/api/v1/openapi.json`.
 - **Media Worker (`server/mediaWorker.ts`)**: `sharp` for EXIF GPS stripping, auto-rotation, number-plate blurring, and 400/1200/2400px WebP renditions; `ffmpeg` for 24s horizontal (`16:9`), vertical (`9:16`), and HLS promo videos across `Clean`, `Bold`, and `Cinematic` templates behind a `VideoProvider` interface.
-- **Database**: Embedded SQLite (`storage/dakshin.db`) for zero-config execution and `prisma/schema.prisma` for multi-container PostgreSQL deployments via `docker-compose.yml`.
+- **Database**: Embedded SQLite (`storage/dakshin.db`, Node's built-in `node:sqlite`) for zero-config execution. `prisma/schema.prisma` documents the equivalent relational model for a future PostgreSQL migration; the `postgres`/`redis` services in `docker-compose.yml` are **not wired into the running server** today and can be omitted for a low-footprint deployment.
+- **Generated media**: pre-rendered demo renditions live in `storage/media` and are copied into the Docker image, so a cold container starts serving in under a second instead of re-running hundreds of `sharp` jobs. Mutable runtime state (`dakshin.db`, uploads, videos) is excluded from the image.
+
+## Deployment Troubleshooting (Render / VPS)
+
+- **`502 Bad Gateway` / health check failing** — the container is not answering on `$PORT`. The server now binds the port before seeding, and `/api/health` responds immediately. Check the service logs for a crash (most commonly a Node version that cannot execute `.ts`). The included `Dockerfile` uses `node:24-alpine`, which supports TypeScript type-stripping and `node:sqlite` out of the box.
+- **Slow first load / repeated cold starts** — Render's free plan has an ephemeral filesystem and sleeps after ~15 minutes. The demo catalogue re-seeds on each boot (fast, because media ships in the image), but user data is not durable. Attach a persistent disk (paid plan) mounted at `/app/storage`, or move to PostgreSQL + object storage for production.
+- **Emails not arriving** — without `RESEND_API_KEY` the app runs in preview mode and returns the OTP/reset token in the API response (visible in the UI). Add a verified `RESEND_API_KEY` + `EMAIL_FROM` to enable real delivery.
 
 ## Client Handover Checklist
 

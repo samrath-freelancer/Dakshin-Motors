@@ -6,3 +6,12 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Runtime state — must never be committed (ephemeral/recreated per deployment)
+storage/dakshin.db
+storage/dakshin.db-shm
+storage/dakshin.db-wal
+storage/.session_secret
+storage/.field_encryption_key
+storage/originals/
+storage/tmp/

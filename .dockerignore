@@ -1,6 +1,5 @@
 node_modules
 dist
-storage
 coverage
 .git
 .env
@@ -8,3 +7,14 @@ coverage
 !.env.example
 *.log
 .DS_Store
+dev-dist
+
+# Never bake mutable runtime state into the image. Pre-generated public media
+# (storage/media, storage/videos) IS included so containers start instantly.
+storage/dakshin.db
+storage/dakshin.db-shm
+storage/dakshin.db-wal
+storage/originals
+storage/tmp
+storage/.session_secret
+storage/.field_encryption_key

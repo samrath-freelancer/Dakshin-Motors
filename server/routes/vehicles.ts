@@ -22,6 +22,12 @@ const upload = multer({
   limits: {fileSize: 15 * 1024 * 1024, files: 40},
 });
 
+function branchExists(branchId: string): boolean {
+  if (!branchId) return false;
+  const row = db.prepare(`SELECT id FROM branches WHERE id = ?`).get(branchId) as {id: string} | undefined;
+  return Boolean(row);
+}
+
 function makeSlug(year: number, brand: string, model: string, city: string): string {
   const base = `${year}-${brand}-${model}-${city}`
     .toLowerCase()
@@ -416,6 +422,10 @@ vehiclesRouter.post('/', requireRole('SUPER_ADMIN', 'STAFF'), (req, res) => {
     return;
   }
   const d = parsed.data;
+  if (d.branchId && !branchExists(d.branchId)) {
+    res.status(400).json({error: 'Selected showroom branch could not be found.'});
+    return;
+  }
   const id = crypto.randomUUID();
   const slug = makeSlug(d.year, d.brand, d.model, d.locationCity);
   const now = new Date().toISOString();
@@ -501,6 +511,10 @@ vehiclesRouter.patch('/:id', requireRole('SUPER_ADMIN', 'STAFF'), (req, res) => 
     return;
   }
   const d = parsed.data;
+  if (d.branchId && !branchExists(d.branchId)) {
+    res.status(400).json({error: 'Selected showroom branch could not be found.'});
+    return;
+  }
   const now = new Date().toISOString();
   const soldAt = d.status === 'Sold' && existing.status !== 'Sold' ? now : (existing.sold_at as string | null);
 

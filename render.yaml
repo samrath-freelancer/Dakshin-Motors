@@ -5,6 +5,14 @@ services:
     plan: free
     region: singapore
     healthCheckPath: /api/health
+    # NOTE: Render's free plan has an ephemeral filesystem. The SQLite database,
+    # uploaded originals and generated videos reset on every deploy/restart. The
+    # demo catalogue re-seeds automatically on boot, so the site stays usable, but
+    # enquiries/admin edits are not durable. On a paid plan, uncomment `disk` below.
+    # disk:
+    #   name: dakshin-storage
+    #   mountPath: /app/storage
+    #   sizeGB: 5
     envVars:
       - key: NODE_ENV
         value: production
@@ -21,4 +29,8 @@ services:
       - key: EMAIL_FROM
         value: Dakshin Motors <onboarding@resend.dev>
       - key: ADMIN_SETUP_TOKEN
+        sync: false
+      - key: SEED_ADMIN_EMAIL
+        sync: false
+      - key: SEED_ADMIN_PASSWORD
         sync: false

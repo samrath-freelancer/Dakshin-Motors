@@ -2,7 +2,6 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import express from 'express';
-import {createServer as createViteServer} from 'vite';
 import {attachAuth, getClientIp, verifyCsrf} from './server/authMiddleware.ts';
 import {db, STORAGE_DIRS} from './server/db.ts';
 import {env} from './server/env.ts';
@@ -130,6 +129,23 @@ export async function createApp() {
     res.json({status: 'ok', timestamp: new Date().toISOString()});
   });
 
+  // Start seeding immediately, but do NOT block the HTTP listener on it. Seed data
+  // (demo inventory, media renditions) can take a while on small free-tier CPUs, and
+  // Render/Caddy health checks must receive a 200 as soon as the port is open.
+  const seedReady = ensureSeedData().catch((err) => {
+    logger.error({err}, 'Seed data failed; continuing with whatever data exists');
+  });
+
+  // Data/auth routes wait for the (usually fast) seed pass; /api/health stays instant.
+  app.use('/api/v1', async (_req, _res, next) => {
+    try {
+      await seedReady;
+    } catch {
+      // already logged
+    }
+    next();
+  });
+
   // Versioned API v1
   app.use('/api/v1/auth', authRouter);
   app.use('/api/v1/vehicles', vehiclesRouter);
@@ -168,6 +184,8 @@ export async function createApp() {
 
   // Vite dev middleware or production static assets
   if (env.NODE_ENV !== 'production') {
+    // Loaded lazily so production containers do not pay Vite's memory/startup cost.
+    const {createServer: createViteServer} = await import('vite');
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
@@ -200,8 +218,7 @@ export async function createApp() {
 
 const entryBase = process.argv[1] ? path.basename(process.argv[1]) : '';
 if (entryBase === 'server.ts' || entryBase === 'server.js') {
-  ensureSeedData()
-    .then(() => createApp())
+  createApp()
     .then(({httpServer}) => {
       httpServer.listen(env.PORT, '0.0.0.0', () => {
         logger.info({port: env.PORT, mode: env.NODE_ENV}, 'Dakshin Motors server running');

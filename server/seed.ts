@@ -987,18 +987,27 @@ export async function ensureSeedData(): Promise<void> {
     }
   }
 
-  // Seed demo Super Admin user if none exists
+  // Seed demo Super Admin user if none exists.
+  // Override the defaults on public deployments via SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD.
   const adminCount = (
     db.prepare(`SELECT COUNT(*) as c FROM users WHERE role = 'SUPER_ADMIN' AND deleted_at IS NULL`).get() as {c: number}
   ).c;
-  if (adminCount === 0) {
+  if (adminCount === 0 && process.env.SEED_ADMIN !== 'false') {
     const adminId = 'user-admin-default';
-    const adminPassHash = await hashPassword('DakshinAdmin2026!');
+    const adminEmail = (process.env.SEED_ADMIN_EMAIL || 'admin@dakshinmotors.in').trim().toLowerCase();
+    const adminPassword = process.env.SEED_ADMIN_PASSWORD || 'DakshinAdmin2026!';
+    if (!process.env.SEED_ADMIN_PASSWORD && process.env.NODE_ENV === 'production') {
+      logger.warn(
+        'Seeding Super Admin with the DEFAULT demo password. Set SEED_ADMIN_PASSWORD (and SEED_ADMIN_EMAIL) and rotate it after first login.'
+      );
+    }
+    const adminPassHash = await hashPassword(adminPassword);
     db.prepare(
       `INSERT INTO users (id, email, name, phone_enc, role, password_hash, email_verified, phone_verified, mfa_enabled, created_at, updated_at)
-       VALUES (?, 'admin@dakshinmotors.in', 'Showroom Admin', ?, 'SUPER_ADMIN', ?, 1, 1, 0, ?, ?)`
+       VALUES (?, ?, 'Showroom Admin', ?, 'SUPER_ADMIN', ?, 1, 1, 0, ?, ?)`
     ).run(
       adminId,
+      adminEmail,
       encryptField('+91 98450 24680'),
       adminPassHash,
       now,

@@ -151,6 +151,14 @@ leadsRouter.post('/test-rides', requireAuth, (req, res) => {
     return;
   }
 
+  const branch = db
+    .prepare(`SELECT id FROM branches WHERE id = ? AND is_active = 1`)
+    .get(parsed.data.branchId) as {id: string} | undefined;
+  if (!branch) {
+    res.status(400).json({error: 'Please choose a valid showroom for your test ride.'});
+    return;
+  }
+
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
   db.prepare(
